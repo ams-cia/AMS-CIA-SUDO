@@ -205,15 +205,16 @@ class RiskAssessment extends Model
             ->when($search !== '', function (Builder $query) use ($search) {
                 $like = '%'.str_replace(['%', '_'], ['\%', '\_'], $search).'%';
 
+                // whereLike: tidak peka huruf besar/kecil di MySQL maupun PostgreSQL (ILIKE)
                 $query->where(fn (Builder $inner) => $inner
-                    ->where('risk_code', 'like', $like)
-                    ->orWhere('title', 'like', $like)
-                    ->orWhere('process', 'like', $like)
-                    ->orWhere('mitigation', 'like', $like)
-                    ->orWhere('pic', 'like', $like)
-                    ->orWhere('risk_owner', 'like', $like)
-                    ->orWhere('unit_name', 'like', $like)
-                    ->orWhereHas('department', fn (Builder $department) => $department->where('name', 'like', $like)->orWhere('code', 'like', $like)));
+                    ->whereLike('risk_code', $like)
+                    ->orWhereLike('title', $like)
+                    ->orWhereLike('process', $like)
+                    ->orWhereLike('mitigation', $like)
+                    ->orWhereLike('pic', $like)
+                    ->orWhereLike('risk_owner', $like)
+                    ->orWhereLike('unit_name', $like)
+                    ->orWhereHas('department', fn (Builder $department) => $department->whereLike('name', $like)->orWhereLike('code', $like)));
             })
             ->when($filters['year'] ?? null, fn (Builder $query, $year) => $query->where('year', (int) $year))
             ->when($filters['department'] ?? null, fn (Builder $query, $department) => $department === 'none'

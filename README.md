@@ -92,6 +92,17 @@ Akun bawaan setelah migrasi `2026_11_02_000001`:
 
 Selama App Registration belum siap, set `AUTH_PASSWORD_LOGIN=true` agar tetap bisa masuk dengan email & password.
 
+## Database Supabase (PostgreSQL)
+
+Aplikasi berjalan di MySQL maupun PostgreSQL/Supabase. Untuk Supabase:
+
+1. Dashboard Supabase → **Connect** → bagian **Session pooler** (bukan *Direct connection*, yang umumnya hanya IPv6). Isi `.env`: `DB_CONNECTION=pgsql`, `DB_HOST`, `DB_PORT=5432`, `DB_DATABASE=postgres`, `DB_USERNAME=postgres.<project-ref>`, `DB_PASSWORD`, `DB_SSLMODE=require`.
+2. PHP butuh ekstensi `pdo_pgsql` (XAMPP: aktifkan `extension=pdo_pgsql` dan `extension=pgsql` di `php.ini`).
+3. Buat struktur tabel: `php artisan migrate --force`.
+4. Pindahkan data dari MySQL lama (opsional): `php artisan db:import-mysql` (opsi `--host`, `--database`, `--username`, `--password` untuk MySQL sumber). Isi tabel tujuan diganti seluruhnya, jumlah baris dicocokkan di akhir.
+
+**Pilih region Supabase terdekat dengan server aplikasi** (untuk pengguna/server di Indonesia: *Southeast Asia (Singapore)*). Setiap halaman menjalankan belasan query; dengan database di benua lain tiap query butuh ratusan milidetik dan halaman bisa memakan beberapa detik.
+
 ## Deploy ke server
 
 ```bash

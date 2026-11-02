@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -16,6 +17,12 @@ return new class extends Migration
         Schema::table('spts', function (Blueprint $table) {
             $table->string('status', 50)->default('REVIEW')->change();
         });
+
+        // PostgreSQL menyimpan enum sebagai CHECK constraint yang tidak ikut terhapus oleh change();
+        // tanpa ini status baru (mis. REVIEW) ditolak database
+        if (DB::getDriverName() === 'pgsql') {
+            DB::statement('alter table spts drop constraint if exists spts_status_check');
+        }
     }
 
     /**

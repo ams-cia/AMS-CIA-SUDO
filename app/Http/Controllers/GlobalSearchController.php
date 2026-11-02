@@ -363,7 +363,8 @@ class GlobalSearchController extends Controller
         return $query
             ->where(function (Builder $where) use ($columns, $like) {
                 foreach ($columns as $column) {
-                    $where->orWhere($column, 'like', $like);
+                    // Tidak peka huruf besar/kecil di MySQL maupun PostgreSQL (ILIKE)
+                    $where->orWhereLike($column, $like);
                 }
             })
             ->latest()

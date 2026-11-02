@@ -103,6 +103,12 @@ Aplikasi berjalan di MySQL maupun PostgreSQL/Supabase. Untuk Supabase:
 
 **Pilih region Supabase terdekat dengan server aplikasi** (untuk pengguna/server di Indonesia: *Southeast Asia (Singapore)*). Setiap halaman menjalankan belasan query; dengan database di benua lain tiap query butuh ratusan milidetik dan halaman bisa memakan beberapa detik.
 
+Agar perpindahan menu tetap cepat:
+
+- `SESSION_DRIVER=file` dan `CACHE_STORE=file` (bawaan `.env.example`): sesi login & cache tidak menambah 3–4 query database di setiap halaman. Pakai `database`/`redis` hanya bila aplikasi berjalan di lebih dari satu server.
+- Server aplikasi sebaiknya satu region dengan Supabase (Singapore), sehingga tiap query hanya beberapa milidetik.
+- Di produksi jalankan `php artisan optimize` (cache config, route, view).
+
 ## Deploy ke server
 
 ```bash

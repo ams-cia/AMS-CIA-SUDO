@@ -288,7 +288,7 @@ class RiskAssessmentTest extends TestCase
         $this->actingAs($user)->delete(route('risk-assessments.destroy', $risk))->assertForbidden();
         $this->actingAs($user)->get(route('risk-assessments.import.create'))->assertForbidden();
         $this->actingAs($user)->get(route('risk-assessments.levels'))->assertForbidden();
-        $this->actingAs($user)->get(route('dashboard'))->assertOk()->assertSee('</i> Risk Assessment', false);
+        $this->actingAs($user)->get(route('dashboard'))->assertOk()->assertSee('<span class="sb-label">Risk Assessment</span>', false);
 
         // Akun Penanggungjawab sama dengan user biasa di modul ini
         $penanggungjawab = $this->penanggungjawab();
@@ -364,13 +364,13 @@ class RiskAssessmentTest extends TestCase
         $menu = ['Dashboard', 'Risk Assessment', 'Annual Audit', 'Surat Perintah Tugas', 'Audit Program', 'Kertas Kerja Pemeriksaan',
             'Daftar Temuan Sementara', 'Laporan Audit', 'Audit Bank', 'Recommendations', 'Follow Up', 'Documents', 'Reports', 'Notifications', 'Kalender Kerja',
             'Group Divisi', 'Direktorat', 'Audit Engagement'];
-        $positions = array_map(fn ($label) => strpos($html, "</i> {$label}"), $menu);
+        $positions = array_map(fn ($label) => strpos($html, "<span class=\"sb-label\">{$label}"), $menu);
         $sorted = $positions;
         sort($sorted);
         $this->assertNotContains(false, $positions);
         $this->assertSame($sorted, $positions, 'Urutan sidebar: '.implode(', ', $menu));
-        $this->assertStringNotContainsString('</i> Working Papers', $html);
-        $this->assertStringNotContainsString('</i> Audit Findings', $html);
+        $this->assertStringNotContainsString('<span class="sb-label">Working Papers', $html);
+        $this->assertStringNotContainsString('<span class="sb-label">Audit Findings', $html);
 
         // Submenu modul: Dashboard Risk, Risk Assessment List, Import Risk Assessment, Download Template
         $this->actingAs($admin)->get(route('risk-assessments.index'))

@@ -1,4 +1,4 @@
-{{-- Panel komentar review ala Google Docs — dipakai draft SPT dan reviu KKP.
+{{-- Panel komentar review ala Google Docs — dipakai draft SPT dan tinjauan KKP.
      $review['composerRole'] (opsional): label peran penulis komentar; $review['documentLabel']: nama dokumen pada petunjuk. --}}
 <aside class="print:hidden w-full lg:w-[23rem] shrink-0 lg:sticky lg:top-0 lg:max-h-[calc(100vh-7.5rem)] flex flex-col bg-gray-50/80 border border-gray-200 rounded-xl shadow-sm overflow-hidden">
     <!-- Header panel -->

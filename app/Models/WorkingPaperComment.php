@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-/** Komentar reviu KKP (ala Google Docs), sama seperti komentar review draft SPT. */
+/** Komentar tinjauan KKP (ala Google Docs), sama seperti komentar review draft SPT. */
 class WorkingPaperComment extends Model
 {
     use AnchorsToText;

@@ -7,6 +7,7 @@
         description="Kontrol keseluruhan sistem: akun user, Group Divisi, serta role & hak akses. Administrator memegang kontrol front end; Super Admin memegang backend dan front end."
     >
         <x-slot name="actions">
+            @include('backend.partials.export-button', ['dataset' => 'all', 'label' => 'Export Semua Data'])
             <a href="{{ route('backend.users.create') }}" class="px-4 py-2.5 bg-citilinkGreen hover:bg-emerald-400 text-citilinkDarkGreen text-xs font-black rounded-xl shadow-md transition flex items-center gap-2">
                 <i class="fa-solid fa-user-plus"></i> Tambah User
             </a>
@@ -14,6 +15,28 @@
     </x-feature-banner>
 
     <div class="space-y-6">
+        {{-- Export Excel per menu backend (satu file per menu, atau semuanya dalam satu file multi-sheet) --}}
+        <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-5" data-backend-export-panel>
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+                <div>
+                    <h3 class="text-sm font-black text-gray-900"><i class="fa-solid fa-file-excel mr-1.5 text-emerald-600"></i> Export Data</h3>
+                    <p class="text-xs text-gray-500 mt-0.5">Unduh data Backend Panel dalam format Excel (.xlsx) — lengkap dengan status, termasuk data nonaktif.</p>
+                </div>
+                <a href="{{ route('backend.export', 'all') }}" class="px-3.5 py-2 bg-citilinkDarkGreen hover:bg-emerald-800 text-white text-xs font-bold rounded-lg inline-flex items-center gap-1.5">
+                    <i class="fa-solid fa-layer-group"></i> Semua Data (1 file, per sheet)
+                </a>
+            </div>
+            <div class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-2.5">
+                @foreach (\App\Support\Backend\BackendExports::DATASETS as $key => [$exportLabel, $exportIcon])
+                    <a href="{{ route('backend.export', $key) }}" class="group flex flex-col items-center gap-2 px-3 py-3 rounded-xl border border-gray-200 bg-gray-50 hover:bg-emerald-50 hover:border-emerald-300 text-center transition">
+                        <span class="w-9 h-9 rounded-lg bg-white border border-gray-200 group-hover:border-emerald-300 flex items-center justify-center text-citilinkDarkGreen"><i class="fa-solid {{ $exportIcon }}"></i></span>
+                        <span class="text-[11px] font-bold text-gray-700 leading-tight">{{ $exportLabel }}</span>
+                        <span class="text-[10px] font-semibold text-emerald-700"><i class="fa-solid fa-download mr-0.5"></i> .xlsx</span>
+                    </a>
+                @endforeach
+            </div>
+        </div>
+
         <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
             @foreach ([
                 ['Total User', $stats['users'], 'fa-users', 'text-slate-800 border-t-slate-800', route('backend.users.index')],

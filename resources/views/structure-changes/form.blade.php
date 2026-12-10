@@ -1,5 +1,5 @@
 @use('App\Models\Department')
-<x-app-layout>
+<x-app-layout form3d>
     @php
         $inputClass = 'w-full border-gray-300 rounded-lg shadow-sm text-sm focus:border-citilinkGreen focus:ring-citilinkGreen';
         $labelClass = 'block text-xs font-semibold text-gray-700 mb-1';
@@ -205,7 +205,7 @@
         <div class="flex justify-end gap-3">
             <a href="{{ route('backend.departments.index') }}" class="px-5 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-semibold rounded-lg">Batal</a>
             <button class="px-5 py-2.5 bg-citilinkDarkGreen hover:bg-emerald-800 text-white text-sm font-bold rounded-lg shadow-md flex items-center gap-2"
-                onclick="return confirm('Simpan perubahan struktur ini? Group Divisi asal akan dinonaktifkan / dipindahkan sesuai jenis perubahan.')">
+                data-confirm="Simpan perubahan struktur ini? Group Divisi asal akan dinonaktifkan / dipindahkan sesuai jenis perubahan.">
                 <i class="fa-solid fa-floppy-disk"></i> Simpan Perubahan Struktur
             </button>
         </div>

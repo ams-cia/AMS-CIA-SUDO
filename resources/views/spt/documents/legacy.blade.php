@@ -1,7 +1,7 @@
 {{-- Dokumen SPT format lama (Desk Audit / Special Audit) — akan diganti template resmi masing-masing --}}
             <!-- Official Document Paper Container (A4 Printable Style) -->
             <div x-ref="doc" @mouseup="captureSelection()" @keyup.shift="captureSelection()" @click="onDocClick($event)"
-                class="bg-white p-12 rounded-xl shadow-2xl border border-gray-200 w-full max-w-4xl lg:mx-0 mx-auto text-gray-900 font-serif leading-relaxed print:p-0 print:shadow-none print:border-none">
+                class="spt-legacy bg-white p-12 rounded-xl shadow-2xl border border-gray-200 w-full max-w-4xl lg:mx-0 mx-auto text-gray-900 font-serif leading-relaxed print:p-0 print:shadow-none print:border-none">
 
                 <!-- Header Kop Citilink -->
                 <div class="border-b-2 border-gray-900 pb-3 mb-8 flex justify-between items-end">

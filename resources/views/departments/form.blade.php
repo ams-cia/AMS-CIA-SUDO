@@ -1,5 +1,5 @@
 @use('App\Models\Department')
-<x-app-layout>
+<x-app-layout form3d>
     @php
         $editing = $department->exists;
         $inputClass = 'w-full border-gray-300 rounded-lg shadow-sm text-sm focus:border-citilinkGreen focus:ring-citilinkGreen';

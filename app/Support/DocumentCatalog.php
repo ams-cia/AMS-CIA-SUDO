@@ -10,6 +10,7 @@ use App\Models\Lhp;
 use App\Models\Recommendation;
 use App\Models\RiskAssessment;
 use App\Models\Spt;
+use App\Models\User;
 use App\Models\WorkingPaper;
 use Illuminate\Support\Collection;
 
@@ -20,17 +21,20 @@ use Illuminate\Support\Collection;
  */
 class DocumentCatalog
 {
-    public static function all(): Collection
+    private const UPLOAD_RELATIONS = ['engagement', 'auditPlan', 'finding', 'recommendation', 'uploader', 'editor', 'locker'];
+
+    /** Dokumen audit (KKP, DTS, Laporan, tanggapan, lampirannya) hanya untuk nama di SPT-nya (App\Support\AuditAccess). */
+    public static function all(User $user): Collection
     {
         return collect()
-            ->merge(static::uploaded())
+            ->merge(static::uploaded($user))
             ->merge(static::auditPlans())
             ->merge(static::spts())
             ->merge(static::riskRegisters())
-            ->merge(static::workingPapers())
-            ->merge(static::draftReports())
-            ->merge(static::finalReports())
-            ->merge(static::managementResponses())
+            ->merge(static::workingPapers($user))
+            ->merge(static::draftReports($user))
+            ->merge(static::finalReports($user))
+            ->merge(static::managementResponses($user))
             ->merge(static::followUpEvidence())
             ->sortByDesc(fn ($doc) => $doc['date'].'|'.$doc['key'])
             ->values();
@@ -38,28 +42,57 @@ class DocumentCatalog
 
     private static function item(array $data): array
     {
-        return $data + ['download' => null, 'source' => 'Upload', 'file' => null, 'related_url' => null];
+        return $data + ['download' => null, 'source' => 'Upload', 'file' => null, 'related_url' => null, 'id' => null, 'folder' => null,
+            'kind' => 'module', 'can' => false, 'details' => null, 'modified_by' => $data['by'] ?? '-', 'modified' => $data['date'] ?? null, 'locked_by' => null];
     }
 
     /** Dokumen unggahan (versi terbaru saja). */
-    private static function uploaded(): Collection
+    private static function uploaded(User $user): Collection
     {
-        return AuditDocument::with(['engagement', 'auditPlan', 'finding', 'recommendation', 'uploader'])
-            ->whereNull('superseded_at')->get()
-            ->map(fn (AuditDocument $d) => static::item([
-                'key' => 'doc-'.$d->id,
-                'code' => $d->doc_code,
-                'title' => $d->title,
-                'category' => $d->category,
-                'related' => $d->related_label,
-                'by' => $d->uploader?->name ?? '-',
-                'date' => $d->document_date->toDateString(),
-                'version' => $d->version,
-                'status' => $d->status,
-                'url' => route('documents.show', $d),
-                'download' => route('documents.download', $d),
-                'file' => strtoupper($d->extension),
-            ]));
+        return AuditDocument::with(self::UPLOAD_RELATIONS)->visibleTo($user)->whereNull('superseded_at')->get()
+            ->map(fn (AuditDocument $d) => static::uploadedItem($d, $user));
+    }
+
+    /** Isi Trash yang boleh dikelola user (miliknya; Administrator: semua). */
+    public static function trashed(User $user): Collection
+    {
+        return AuditDocument::onlyTrashed()->visibleTo($user)->with([...self::UPLOAD_RELATIONS, 'deleter'])->latest('deleted_at')->get()
+            ->filter(fn (AuditDocument $d) => $d->canManage($user))
+            ->map(fn (AuditDocument $d) => [
+                'modified' => $d->deleted_at->toIso8601String(), 'modified_by' => $d->deleter?->name ?? '-', 'url' => null, 'details' => null, 'download' => null,
+                'starred' => false, 'opened' => null,
+            ] + static::uploadedItem($d, $user))->values();
+    }
+
+    private static function uploadedItem(AuditDocument $d, ?User $user): array
+    {
+        return static::item([
+            'key' => 'doc-'.$d->id,
+            'code' => $d->doc_code,
+            'title' => $d->title,
+            'category' => $d->category,
+            'related' => $d->related_label,
+            'by' => $d->uploader?->name ?? '-',
+            'date' => $d->document_date->toDateString(),
+            'version' => $d->version,
+            'status' => $d->status,
+            'url' => route('documents.open', $d),
+            'details' => route('documents.show', $d),
+            'download' => route('documents.download', $d),
+            'file' => strtoupper($d->extension),
+            'id' => $d->id,
+            'folder' => $d->folder_id,
+            'kind' => match (true) {
+                $d->editor_kind !== 'none' => $d->editor_kind,
+                in_array($d->extension, ['ppt', 'pptx'], true) => 'slide',
+                $d->extension === 'doc' => 'word',
+                default => 'file',
+            },
+            'can' => $user !== null && $d->canManage($user),
+            'modified' => ($d->edited_at ?? $d->created_at)->toIso8601String(),
+            'modified_by' => ($d->editor ?? $d->uploader)?->name ?? '-',
+            'locked_by' => $user && $d->lockedByOther($user) ? ($d->locker?->name ?? 'pengguna lain') : null,
+        ]);
     }
 
     private static function auditPlans(): Collection
@@ -129,9 +162,9 @@ class DocumentCatalog
             })->values();
     }
 
-    private static function workingPapers(): Collection
+    private static function workingPapers(User $user): Collection
     {
-        return WorkingPaper::with(['engagement', 'preparer', 'attachments'])->get()->map(fn (WorkingPaper $w) => static::item([
+        return WorkingPaper::with(['engagement', 'preparer', 'attachments'])->visibleTo($user)->get()->map(fn (WorkingPaper $w) => static::item([
             'key' => 'wp-'.$w->id,
             'code' => $w->wp_code,
             'title' => $w->title,
@@ -149,9 +182,9 @@ class DocumentCatalog
     }
 
     /** Satu DTS per engagement. */
-    private static function draftReports(): Collection
+    private static function draftReports(User $user): Collection
     {
-        return Finding::with(['engagement', 'createdBy'])->whereNotNull('audit_engagement_id')->orderBy('id')->get()
+        return Finding::with(['engagement', 'createdBy'])->visibleTo($user)->whereNotNull('audit_engagement_id')->orderBy('id')->get()
             ->groupBy('audit_engagement_id')
             ->map(function (Collection $findings) {
                 $first = $findings->first();
@@ -166,7 +199,7 @@ class DocumentCatalog
                     'by' => $first->createdBy?->name ?? '-',
                     'date' => $findings->max('updated_at')->toDateString(),
                     'version' => 'v1.'.max(0, $findings->count() - 1),
-                    'status' => $stages->every(fn ($s) => $s === 'Persetujuan') ? 'Final'
+                    'status' => $stages->every(fn ($s) => in_array($s, ['Persetujuan', 'Ditolak'], true)) ? 'Final'
                         : ($stages->contains('Persetujuan DTS') || $stages->contains('Persetujuan') ? 'In Review' : 'Draft'),
                     'url' => route('findings.show', $first),
                     'download' => route('findings.print', $first),
@@ -175,9 +208,9 @@ class DocumentCatalog
             })->values();
     }
 
-    private static function finalReports(): Collection
+    private static function finalReports(User $user): Collection
     {
-        return Lhp::with(['spt.engagements', 'creator'])->get()->map(fn (Lhp $l) => static::item([
+        return Lhp::with(['spt.engagements', 'creator'])->visibleTo($user)->get()->map(fn (Lhp $l) => static::item([
             'key' => 'lhp-'.$l->id,
             'code' => $l->nomor_lhp,
             'title' => $l->judul_lhp,
@@ -197,9 +230,9 @@ class DocumentCatalog
     }
 
     /** Tanggapan auditee saat exit meeting (kolom KOMENTAR PEJABAT pada DTS). */
-    private static function managementResponses(): Collection
+    private static function managementResponses(User $user): Collection
     {
-        return Finding::with(['engagement', 'department'])->whereNotNull('tanggapan_auditee')->where('tanggapan_auditee', '!=', '')->get()
+        return Finding::with(['engagement', 'department'])->visibleTo($user)->whereNotNull('tanggapan_auditee')->where('tanggapan_auditee', '!=', '')->get()
             ->map(fn (Finding $f) => static::item([
                 'key' => 'resp-'.$f->id,
                 'code' => $f->nomor_dts,
@@ -236,12 +269,12 @@ class DocumentCatalog
     }
 
     /** Pilihan "Related Audit" pada form unggah. */
-    public static function relatedOptions(): array
+    public static function relatedOptions(User $user): array
     {
         return [
             'engagements' => AuditEngagement::orderByDesc('start_date')->get(['id', 'engagement_code', 'title', 'audit_plan_id']),
             'plans' => AuditPlan::orderByDesc('fiscal_year')->orderBy('nomor_pkpt')->get(['id', 'nomor_pkpt', 'title']),
-            'findings' => Finding::orderBy('nomor_dts')->get(['id', 'nomor_dts', 'title', 'audit_engagement_id']),
+            'findings' => Finding::visibleTo($user)->orderBy('nomor_dts')->get(['id', 'nomor_dts', 'title', 'audit_engagement_id']),
             'recommendations' => Recommendation::with('finding:id,audit_engagement_id,title')->orderBy('rec_code')->get(['id', 'rec_code', 'finding_id', 'pic']),
         ];
     }

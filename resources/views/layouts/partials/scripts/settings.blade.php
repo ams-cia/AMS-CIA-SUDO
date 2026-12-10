@@ -6,9 +6,10 @@ const SETTINGS = {
     draftTheme: @json($userPreferences['theme']),
 };
 
+// Kartu pratinjau tema 3D (gaya di app.css .ams-theme-btn)
 const THEME_BUTTON_CLASSES = {
-    idle: 'theme-btn p-2.5 border border-gray-200 bg-gray-50 rounded-xl text-center text-xs font-bold text-gray-600 hover:bg-gray-100',
-    active: 'theme-btn p-2.5 border-2 border-citilinkGreen bg-emerald-50 rounded-xl text-center text-xs font-bold text-citilinkDarkGreen shadow-2xs',
+    idle: 'theme-btn ams-theme-btn',
+    active: 'theme-btn ams-theme-btn is-active',
 };
 
 function highlightThemeButton(theme) {

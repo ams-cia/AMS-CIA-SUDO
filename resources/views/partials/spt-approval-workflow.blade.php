@@ -1,14 +1,15 @@
 {{--
     Alur persetujuan dokumen SPT (LHP & MTL, BATL): Penyelia mengajukan Draft, Penanggungjawab menyetujui / mengembalikan.
-    Parameter: $doc (model ber-trait SptApprovalDocument), $name (mis. "LHP"), $action (URL workflow), $canSubmit, $canApprove.
+    Parameter: $doc (model ber-trait SptApprovalDocument), $name (mis. "LHP"), $action (URL workflow), $canSubmit, $canApprove,
+    $showFlash (opsional, default true): tampilkan pesan hasil aksi di sini.
 --}}
 <div class="print:hidden max-w-4xl mx-auto mb-6 space-y-3">
-    @if (session('status'))
+    @if (($showFlash ?? true) && session('status'))
         <div class="bg-citilinkGreen text-citilinkDarkGreen p-4 rounded-lg shadow-sm border border-green-200 font-medium flex items-center gap-2 text-sm">
             <i class="fa-solid fa-circle-check"></i> {{ session('status') }}
         </div>
     @endif
-    @if ($errors->any())
+    @if (($showFlash ?? true) && $errors->any())
         <div class="bg-red-50 text-red-700 p-4 rounded-lg border border-red-200 text-sm"><i class="fa-solid fa-circle-exclamation mr-1"></i> {{ $errors->first() }}</div>
     @endif
 
@@ -33,7 +34,7 @@
         @endif
 
         @if ($canSubmit)
-            <form method="POST" action="{{ $action }}" class="mt-4" onsubmit="return confirm(@js("Ajukan {$name} ini untuk persetujuan Penanggungjawab? Setelah diajukan, isinya tidak dapat diubah."))">
+            <form method="POST" action="{{ $action }}" class="mt-4" data-confirm="{{ "Ajukan {$name} ini untuk persetujuan Penanggungjawab? Setelah diajukan, isinya tidak dapat diubah." }}">
                 @csrf @method('PATCH')
                 <input type="hidden" name="action" value="submit">
                 <button class="px-4 py-2 bg-citilinkDarkGreen hover:bg-[#004a40] text-white text-xs font-bold rounded-lg inline-flex items-center gap-2">

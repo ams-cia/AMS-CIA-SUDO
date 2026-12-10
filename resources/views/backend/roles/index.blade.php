@@ -5,7 +5,11 @@
         icon="fa-solid fa-user-shield"
         title="Role & Hak Akses"
         description="Jenis akun beserta pemegangnya. Selain Super Admin, Administrator, dan daftar Penanggungjawab, user tidak terikat role: peran audit ditetapkan per audit oleh sistem."
-    />
+    >
+        <x-slot name="actions">
+            @include('backend.partials.export-button', ['dataset' => 'roles'])
+        </x-slot>
+    </x-feature-banner>
 
     <div class="mb-6 bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
         <div class="px-5 py-4 border-b border-gray-100">

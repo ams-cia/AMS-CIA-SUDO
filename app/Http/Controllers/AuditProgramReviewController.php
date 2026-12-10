@@ -12,7 +12,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 /**
- * Reviu Audit Program ala Google Docs (sama seperti review draft SPT & KKP):
+ * Tinjauan Audit Program ala Google Docs (sama seperti review draft SPT & KKP):
  * Penyelia dan Penanggungjawab memblok potongan teks pada dokumen lalu berkomentar,
  * Ketua Tim membalas dan memperbaiki lewat form Edit; posisi highlight disesuaikan otomatis.
  */
@@ -27,7 +27,7 @@ class AuditProgramReviewController extends Controller
     {
         $user = $request->user();
         $procedure = $auditProgram->load('engagement.spt');
-        abort_unless($procedure->canComment($user), 403, 'Komentar reviu hanya dapat diberikan oleh Penyelia, Penanggungjawab, dan Ketua Tim selama Audit Program belum disetujui Penanggungjawab.');
+        abort_unless($procedure->canComment($user), 403, 'Komentar tinjauan hanya dapat diberikan oleh Penyelia, Penanggungjawab, dan Ketua Tim selama Audit Program belum disetujui Penanggungjawab.');
 
         $validated = $request->validate([
             'body' => ['required', 'string', 'max:2000'],
@@ -65,7 +65,7 @@ class AuditProgramReviewController extends Controller
         $thread = $parent ?? $comment;
         (new AuditActivity(
             'pka',
-            $parent ? 'Balasan komentar reviu Audit Program' : 'Komentar reviu baru pada Audit Program',
+            $parent ? 'Balasan komentar tinjauan Audit Program' : 'Komentar tinjauan baru pada Audit Program',
             "{$user->name} ({$procedure->roleLabelFor($user)}): \"".Str::limit($comment->body, 120)."\" — {$procedure->procedure_code}.",
             route('audit-programs.show', $procedure).'#comment-'.$thread->id,
             important: ! $parent,
@@ -93,7 +93,7 @@ class AuditProgramReviewController extends Controller
         if ($resolving) {
             (new AuditActivity(
                 'pka',
-                'Komentar reviu Audit Program ditandai selesai',
+                'Komentar tinjauan Audit Program ditandai selesai',
                 "{$user->name} menandai komentar \"".Str::limit($comment->body, 80)."\" pada {$auditProgram->procedure_code} sebagai selesai.",
                 route('audit-programs.show', $auditProgram).'#comment-'.$comment->id,
             ))->sendTo($comment->user);

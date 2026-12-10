@@ -60,7 +60,8 @@ class BatlAndMtlTest extends TestCase
     {
         return $overrides + [
             'spt_id' => $this->spt->id, 'judul_batl' => 'BATL Audit Keuangan', 'tanggal_batl' => '2026-09-01',
-            'uraian' => 'Seluruh rekomendasi telah ditindaklanjuti.', 'kesimpulan' => 'Tindak lanjut memadai.',
+            'auditee_nama' => 'Krisna Wahyu Pradipta', 'auditee_jabatan' => 'Finance Group Head',
+            'diajukan_nama' => 'Triksy Penyelia', 'diajukan_jabatan' => 'Operation, Org. & Fin Audit Div Head', 'ia_nama' => 'Rudi Djusin',
         ];
     }
 
@@ -85,25 +86,60 @@ class BatlAndMtlTest extends TestCase
             $this->actingAs($user)->post(route('batls.store'), $this->batlPayload())->assertForbidden();
         }
 
-        $this->actingAs($this->penyelia)->get(route('batls.index'))->assertSee('Buat Draft BATL');
-        $this->actingAs($this->penyelia)->get(route('batls.create'))->assertOk()->assertSee('Simpan Draft BATL');
+        // Sumber Matriks Tindak Lanjut: temuan DTS disetujui Penyelia + rekomendasi LHP; LHP rujukan untuk kalimat pembuka
+        $this->finding->update(['penyelia_approved_at' => now()]);
+        $pending = Finding::create([
+            'audit_engagement_id' => $this->finding->audit_engagement_id, 'spt_id' => $this->spt->id, 'department_id' => $this->finding->department_id,
+            'title' => 'Temuan Belum Disetujui', 'kondisi' => 'Belum final.', 'status' => 'DTS_ISSUED', 'dts_stage' => 'DTS',
+        ]);
+        Lhp::create(['nomor_lhp' => 'CITILINK/JKTDAQG/LHE-006/2025', 'tanggal_lhp' => '2025-10-20', 'spt_id' => $this->spt->id, 'judul_lhp' => 'Audit', 'status' => 'APPROVED']);
+
+        $this->actingAs($this->penyelia)->get(route('batls.index'))->assertSee('Buat Draft BATL')->assertSee('data-batl-stats', false)->assertSee('Belum ada Berita Acara Tindak Lanjut');
+        $form = $this->actingAs($this->penyelia)->get(route('batls.create'))->assertOk()
+            ->assertSee('Simpan Draft BATL')->assertSee('data-batl-actionbar', false)
+            ->assertSee('CITILINK/JKTDAQG/LHE-006/2025')->assertSee('Aktifkan kontrol duplikasi.')
+            ->assertSee('name="rows['.$this->finding->id.'][status]"', false)
+            ->assertDontSee('Temuan Belum Disetujui');
+        $draft = $form->viewData('batl');
+        $this->assertSame(['JKTDA/BA/00001/'.date('Y'), 'Finance', 'FIN', 'Triksy Penyelia', 'Rudi Djusin', 'Internal Audit Group', 'JKTDA'],
+            [$draft->nomor_batl, $draft->pihak_auditee, $draft->kode_auditee, $draft->diajukan_nama, $draft->ia_nama, $draft->pihak_ia, $draft->kode_ia]);
+
         $this->actingAs($this->penyelia)->post(route('batls.store'), $this->batlPayload(['judul_batl' => '']))->assertSessionHasErrors('judul_batl');
-        $this->actingAs($this->penyelia)->post(route('batls.store'), $this->batlPayload())->assertRedirect();
+        $this->actingAs($this->penyelia)->post(route('batls.store'), $this->batlPayload(['rows' => [$this->finding->id => ['status' => 'Selesai']]]))->assertSessionHasErrors('rows.'.$this->finding->id.'.status');
+        $this->actingAs($this->penyelia)->post(route('batls.store'), $this->batlPayload([
+            'pihak_auditee' => 'Finance Group', 'kode_auditee' => 'JKTDF', 'pihak_ia' => 'Internal Audit Group', 'kode_ia' => 'JKTDA',
+            'rows' => [$this->finding->id => ['status' => 'Closed', 'keterangan' => ''], $pending->id => ['status' => 'Open', 'keterangan' => 'x']],
+        ]))->assertRedirect();
         $batl = Batl::sole();
-        $this->assertSame(['BATL/IA/'.date('Y').'/001', 'DRAFT', $this->penyelia->id], [$batl->nomor_batl, $batl->status, $batl->created_by]);
+        $this->assertSame(['JKTDA/BA/00001/'.date('Y'), 'DRAFT', $this->penyelia->id], [$batl->nomor_batl, $batl->status, $batl->created_by]);
+        $this->assertSame([$this->finding->id], $batl->items->pluck('finding_id')->all()); // temuan belum disetujui diabaikan
+        $this->assertSame(['Closed', null, 'Aktifkan kontrol duplikasi.'], [$batl->items[0]->status, $batl->items[0]->keterangan, $batl->items[0]->rekomendasi]);
 
-        // Dokumen memuat rekomendasi SPT beserta statusnya
-        Recommendation::createFromFinding($this->finding->load('department'));
-        $this->actingAs($this->anggota)->get(route('batls.show', $batl))->assertOk()
-            ->assertSeeInOrder(['BERITA ACARA TINDAK LANJUT', 'BATL Audit Keuangan', 'Pembayaran Ganda', 'Aktifkan kontrol duplikasi.', 'Controller', 'Open', '(belum disetujui)'])
-            ->assertDontSee('Ajukan untuk Persetujuan');
+        // Dokumen format resmi
+        foreach (['batls.show', 'batls.print'] as $route) {
+            $this->actingAs($this->anggota)->get(route($route, $batl))->assertOk()->assertSeeInOrder([
+                'BERITA ACARA', 'TINDAK LANJUT', 'BATL AUDIT KEUANGAN', 'ANTARA', 'FINANCE GROUP', 'DENGAN', 'INTERNAL AUDIT GROUP', 'Nomor: JKTDA/BA/00001/'.date('Y'),
+                'Pada hari Selasa, Tanggal 01 September 2026 (01-09-2026) bertempat di PT Citilink Indonesia Head Office',
+                'laporan nomor: CITILINK/JKTDAQG/LHE-006/2025 tanggal 20 Oktober 2025', 'Finance Group (JKTDF) dan Internal Audit Group (JKTDA)',
+                'Temuan', 'Rekomendasi', 'UIC', 'Direktorat', 'Status Tindak Lanjut', 'Keterangan Tindak Lanjut', 'Aktifkan kontrol duplikasi.', 'Closed',
+                'Demikian Berita Acara Tindak Lanjut ini dibuat dan ditandatangani pada Selasa, Tanggal 01 September 2026',
+                'Diajukan Oleh,', 'Operation, Org. &amp; Fin Audit Div Head', 'Triksy Penyelia', 'Disetujui Oleh,', 'Internal Audit Group Head', 'Rudi Djusin', 'Finance Group Head', 'Krisna Wahyu Pradipta',
+            ], false)->assertDontSee('Temuan Belum Disetujui');
+        }
+        $this->actingAs($this->anggota)->get(route('batls.show', $batl))->assertDontSee('Ajukan untuk Persetujuan');
+        $this->actingAs($this->anggota)->get(route('batls.index'))->assertOk()
+            ->assertSee('data-status="DRAFT"', false)->assertSee('1/1 Closed')->assertSee('CITILINK/JKTDAQG/LHE-006/2025');
 
-        // Draft: hanya Penyelia mengubah & mengajukan
+        // Draft: hanya Penyelia mengubah & mengajukan; baris wajib lengkap sebelum diajukan
         $this->actingAs($this->ketua)->put(route('batls.update', $batl), $this->batlPayload())->assertForbidden();
-        $this->actingAs($this->penyelia)->put(route('batls.update', $batl), $this->batlPayload(['judul_batl' => 'BATL Revisi']))->assertRedirect(route('batls.show', $batl));
+        $this->act($this->penyelia, 'batls.workflow', $batl, 'submit')->assertSessionHasErrors('action');
+        $this->assertSame('DRAFT', $batl->fresh()->status);
+        $this->actingAs($this->penyelia)->put(route('batls.update', $batl), $this->batlPayload([
+            'judul_batl' => 'BATL Revisi', 'rows' => [$this->finding->id => ['status' => 'Closed', 'keterangan' => 'Bukti kontrol duplikasi aktif diterima.']],
+        ]))->assertRedirect(route('batls.show', $batl));
         $this->act($this->pj, 'batls.workflow', $batl, 'approve')->assertForbidden();
         $this->act($this->ketua, 'batls.workflow', $batl, 'submit')->assertForbidden();
-        $this->act($this->penyelia, 'batls.workflow', $batl, 'submit');
+        $this->act($this->penyelia, 'batls.workflow', $batl, 'submit')->assertSessionHasNoErrors();
         $this->assertSame('PENDING_APPROVAL', $batl->fresh()->status);
         $this->assertContains('BATL menunggu persetujuan', $this->pj->notifications()->pluck('data')->pluck('title')->all());
         $this->actingAs($this->penyelia)->get(route('batls.edit', $batl))->assertForbidden();
@@ -114,18 +150,45 @@ class BatlAndMtlTest extends TestCase
         }
         $this->actingAs($this->pj)->get(route('batls.show', $batl))->assertSee('Setujui BATL')->assertSee('Kembalikan untuk Perbaikan');
         $this->act($this->pj, 'batls.workflow', $batl, 'return')->assertSessionHasErrors('note');
-        $this->act($this->pj, 'batls.workflow', $batl, 'return', 'Lengkapi uraian.');
-        $this->assertSame(['DRAFT', 'Lengkapi uraian.'], [$batl->fresh()->status, $batl->fresh()->approval_note]);
+        $this->act($this->pj, 'batls.workflow', $batl, 'return', 'Lengkapi keterangan.');
+        $this->assertSame(['DRAFT', 'Lengkapi keterangan.'], [$batl->fresh()->status, $batl->fresh()->approval_note]);
         $this->act($this->penyelia, 'batls.workflow', $batl, 'submit');
         $this->act($this->pj, 'batls.workflow', $batl, 'approve');
         $batl->refresh();
         $this->assertSame(['APPROVED', $this->pj->id], [$batl->status, $batl->approved_by]);
         $this->assertContains('BATL disetujui', $this->penyelia->notifications()->pluck('data')->pluck('title')->all());
-        $this->actingAs($this->penyelia)->get(route('batls.show', $batl))->assertSee('Disetujui')->assertDontSee('(belum disetujui)');
+
+        // MTL mengikuti BATL: rekomendasi Follow Up dibuat dari DTS lalu Closed dengan keterangan BATL
+        $recommendation = Recommendation::where('finding_id', $this->finding->id)->sole();
+        $this->assertSame(['Closed', 'Bukti kontrol duplikasi aktif diterima.', $this->pj->id], [$recommendation->status, $recommendation->closure_note, $recommendation->closed_by]);
+        $this->actingAs($this->penyelia)->get(route('batls.show', $batl))->assertSee('Follow Up (MTL)');
 
         // Hapus tetap Administrator
         $this->actingAs($this->penyelia)->delete(route('batls.destroy', $batl))->assertForbidden();
         $this->actingAs($this->admin())->delete(route('batls.destroy', $batl))->assertRedirect(route('batls.index'));
+    }
+
+    public function test_batl_spt_choices_only_list_audits_with_an_approved_report(): void
+    {
+        $other = $this->spt->replicate()->fill(['nomor_surat' => 'CITILINK/JKTDZQG/ST-002/2026', 'perihal' => 'Audit Draft Laporan']);
+        $other->save();
+        Lhp::create(['nomor_lhp' => 'LHP-DRAFT', 'tanggal_lhp' => '2026-09-01', 'spt_id' => $other->id, 'judul_lhp' => 'Draft', 'status' => 'PENDING_APPROVAL']);
+
+        // Belum ada Laporan disetujui: tombol & form BATL tertutup
+        $this->actingAs($this->penyelia)->get(route('batls.index'))->assertDontSee('Buat Draft BATL');
+        $this->actingAs($this->penyelia)->get(route('batls.create'))->assertForbidden();
+        $this->actingAs($this->penyelia)->post(route('batls.store'), $this->batlPayload(['spt_id' => $other->id]))->assertForbidden();
+
+        Lhp::create(['nomor_lhp' => 'CITILINK/JKTDAQG/LHP-001/2026', 'tanggal_lhp' => '2026-09-10', 'spt_id' => $this->spt->id, 'judul_lhp' => 'Audit',
+            'status' => 'APPROVED', 'approved_at' => '2026-09-12 10:00:00']);
+        $form = $this->actingAs($this->penyelia)->get(route('batls.create'))->assertOk()->assertSee('data-batl-spt-picker', false);
+        $this->assertSame([[
+            'id' => $this->spt->id, 'nomor' => 'CITILINK/JKTDZQG/ST-001/2026', 'judul' => 'Audit', 'divisi' => 'Finance', 'kode' => 'FIN',
+            'lhp' => 'CITILINK/JKTDAQG/LHP-001/2026', 'disetujui' => '12 Sep 2026', 'batl' => 0,
+        ]], $form->viewData('sptOptions'));
+        $this->actingAs($this->penyelia)->get(route('batls.create', ['spt' => $other->id]))->assertOk()
+            ->assertViewHas('batl', fn (Batl $batl) => $batl->spt_id === $this->spt->id);
+        $this->actingAs($this->penyelia)->post(route('batls.store'), $this->batlPayload(['spt_id' => $other->id]))->assertForbidden();
     }
 
     public function test_penyelia_drafts_mtl_with_lhp_until_lhp_is_approved(): void
@@ -146,15 +209,18 @@ class BatlAndMtlTest extends TestCase
         $this->assertSame('VP Finance', $recommendation->fresh()->pic);
         $this->actingAs($this->ketua)->put(route('recommendations.update', $recommendation), $this->recPayload(['pic' => 'Lain']))->assertForbidden();
 
-        // Draft LHP memuat Matriks Tindak Lanjut (lampiran)
+        // Draft LHP memuat Matriks Tindak Lanjut (lampiran); LHP disusun setelah temuan DTS disetujui Penyelia
+        // MTL diisi dari Kesimpulan temuan di DTS (atau form Laporan), bukan dari rekomendasi yang sudah ada
+        $this->finding->update(['penyelia_approved_at' => now(), 'kesimpulan_rekomendasi' => 'Aktifkan kontrol duplikasi pembayaran.']);
         $this->actingAs($this->penyelia)->post(route('lhps.store'), [
             'spt_id' => $this->spt->id, 'judul_lhp' => 'LHP Audit Keuangan', 'tanggal_lhp' => '2026-06-01', 'ringkasan_eksekutif' => 'x', 'kesimpulan' => 'y',
         ]);
         $lhp = Lhp::sole();
         $this->actingAs($this->penyelia)->get(route('lhps.show', $lhp))->assertOk()
             ->assertSee('Kelola rekomendasi (MTL)')
-            ->assertSeeInOrder(['MATRIKS TINDAK LANJUT', 'REF. CITILINK/JKTDZQG/ST-001/2026', 'Temuan', 'Rekomendasi', 'UIC', 'Direktorat', 'Status Tindak Lanjut', 'Keterangan Tindak Lanjut', 'Target Waktu',
-                'Aktifkan kontrol duplikasi pembayaran.', 'VP Finance', 'Open', '31 Des 2026']);
+            // Format MTL per temuan: No | Temuan | Rekomendasi, lalu UIC | Direktorat | Status Tindak Lanjut | Keterangan | Target Waktu
+            ->assertSeeInOrder(['MATRIKS TINDAK LANJUT', 'REF. CITILINK/JKTDZQG/ST-001/2026', 'No', 'Temuan', 'Rekomendasi',
+                'Aktifkan kontrol duplikasi pembayaran.', 'UIC', 'Direktorat', 'Status Tindak Lanjut', 'Keterangan', 'Target Waktu', 'FIN', 'Open', '31 Des 2026']);
         $this->actingAs($this->pj)->get(route('lhps.show', $lhp))->assertSee('MATRIKS TINDAK LANJUT')->assertDontSee('Kelola rekomendasi (MTL)');
 
         // LHP disetujui Penanggungjawab → MTL ikut disetujui dan terkunci bagi Penyelia

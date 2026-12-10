@@ -11,6 +11,14 @@
                     <i class="fa-solid fa-plus"></i> Buat Draft LHP
                 </a>
             </x-slot>
+        @elseif ($allDrafted)
+            {{-- Satu Laporan per SPT: seluruh SPT Penyelia ini sudah dibuatkan Laporan --}}
+            <x-slot name="actions">
+                <span class="px-4 py-2.5 bg-white/10 text-white/60 border border-white/20 text-xs font-black rounded-xl flex items-center gap-2 cursor-not-allowed select-none"
+                    aria-disabled="true" title="Laporan untuk SPT Anda sudah dibuat — satu SPT hanya memiliki satu Laporan." data-lhp-create-disabled>
+                    <i class="fa-solid fa-plus"></i> Buat Draft LHP
+                </span>
+            </x-slot>
         @endif
     </x-feature-banner>
 
@@ -51,6 +59,10 @@
                             <td class="py-3 px-4">{{ $lhp->creator->name ?? '-' }}</td>
                             <td class="py-3 px-4">
                                 <span class="{{ $lhp->status_meta['class'] }} font-bold px-2.5 py-1 rounded-full text-[10px] whitespace-nowrap"><i class="fa-solid {{ $lhp->status_meta['icon'] }} mr-1"></i> {{ $lhp->status_meta['label'] }}</span>
+                                @if ($lhp->isCompleted())
+                                    {{-- Laporan bertanda tangan sudah diunggah (isi MTL sudah masuk menu Recommendations) --}}
+                                    <span class="mt-1 inline-flex items-center gap-1 bg-green-50 text-green-700 border border-green-200 font-bold px-2 py-0.5 rounded-full text-[10px] whitespace-nowrap" title="Laporan bertanda tangan sudah diunggah"><i class="fa-solid fa-flag-checkered"></i> Completed</span>
+                                @endif
                             </td>
                             <td class="py-3 px-4 text-center whitespace-nowrap">
                                 <a href="{{ route('lhps.show', $lhp->id) }}" class="inline-flex items-center gap-1 px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold rounded transition text-[11px]">
@@ -62,7 +74,7 @@
                                     </a>
                                 @endif
                                 @can('manage-data')
-                                    <form method="POST" action="{{ route('lhps.destroy', $lhp) }}" class="inline" onsubmit="return confirm(@js("Hapus LHP {$lhp->nomor_lhp}?"))">
+                                    <form method="POST" action="{{ route('lhps.destroy', $lhp) }}" class="inline" data-confirm="{{ "Hapus LHP {$lhp->nomor_lhp}?" }}">
                                         @csrf
                                         @method('DELETE')
                                         <button type="submit" class="inline-flex items-center gap-1 px-3 py-1.5 bg-white border border-red-200 hover:bg-red-50 text-red-600 font-semibold rounded transition text-[11px]">
@@ -76,7 +88,7 @@
                         <tr data-pager-skip>
                             <td colspan="7" class="text-center py-8 text-gray-400">
                                 <i class="fa-regular fa-folder-open text-3xl mb-2 block"></i>
-                                Belum ada Laporan Hasil Pemeriksaan (LHP).
+                                Belum ada Laporan Hasil Pemeriksaan (LHP). Yang tampil di sini hanya dokumen dari SPT yang mencantumkan nama Anda.
                             </td>
                         </tr>
                     @endforelse

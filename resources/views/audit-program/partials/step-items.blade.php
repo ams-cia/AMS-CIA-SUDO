@@ -1,5 +1,5 @@
 {{-- Butir langkah kerja (III & IV), tiap butir dengan Pelaksana / Waktu / Keterangan. Di dalam x-data apProgramRows. Parameter: $rowKey, $rowLabel, $placeholder. --}}
-<div class="border border-gray-200 rounded-lg p-3" data-ap-step-row="{{ $rowKey }}">
+<div class="border border-gray-200 rounded-lg p-3" data-ap-step-row="{{ $rowKey }}" data-preview-target="{{ $rowKey }}">
     <div class="flex items-center justify-between gap-2 mb-2">
         <p class="text-xs font-bold text-citilinkDarkGreen">{{ $rowLabel }}</p>
         <button type="button" @click="add('{{ $rowKey }}')" x-show="steps.{{ $rowKey }}.length < max"
@@ -10,14 +10,18 @@
         <div class="mt-2 border border-gray-100 bg-gray-50/60 rounded-lg p-3">
             <div class="flex items-start gap-2">
                 <span class="mt-2 w-5 shrink-0 text-xs font-bold text-gray-500" x-text="(index + 1) + '.'"></span>
-                <textarea :name="`program_rows[{{ $rowKey }}][items][${index}][text]`" x-model="item.text" rows="2" maxlength="3000" required
-                    placeholder="{{ $placeholder }}" class="w-full border-gray-300 rounded-md text-sm leading-relaxed focus:border-citilinkGreen focus:ring-citilinkGreen"></textarea>
+                {{-- Editor rich text (TinyMCE + penggaris) dipasang saat butir tampil; isi disalin ke textarea (x-model) --}}
+                <div class="flex-1 min-w-0 ap-editor">
+                    <textarea :id="'ap-step-' + item.key" :name="`program_rows[{{ $rowKey }}][items][${index}][text]`" x-model="item.text" rows="2" data-ap-editor data-compact
+                        x-init="$nextTick(() => window.amsApEditor($el))" placeholder="{{ $placeholder }}"
+                        class="w-full border-gray-300 rounded-md text-sm leading-relaxed focus:border-citilinkGreen focus:ring-citilinkGreen"></textarea>
+                </div>
                 <button type="button" @click="remove('{{ $rowKey }}', index)" class="mt-1.5 shrink-0 text-gray-400 hover:text-red-600" title="Hapus butir"><i class="fa-regular fa-trash-can"></i></button>
             </div>
             <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mt-2 pl-7">
                 <div>
                     <p class="{{ $metaLabel }}">Pelaksana</p>
-                    <div class="flex flex-wrap gap-x-3 gap-y-1">
+                    <div class="grid grid-cols-[max-content_max-content] gap-x-4 gap-y-1" data-ap-executors>
                         <template x-for="executor in executors" :key="executor">
                             <label class="inline-flex items-center gap-1.5 text-xs text-gray-700">
                                 <input type="checkbox" :name="`program_rows[{{ $rowKey }}][items][${index}][pelaksana][]`" :value="executor" x-model="item.pelaksana"

@@ -45,6 +45,7 @@ php artisan key:generate
 php artisan migrate --seed
 
 npm run build                 # atau `npm run dev` saat pengembangan
+php artisan office:install    # mesin editor Word/Excel menu Documents (unduh ±600 MB, terpasang ±240 MB di public/vendor/onlyoffice)
 php artisan serve
 ```
 

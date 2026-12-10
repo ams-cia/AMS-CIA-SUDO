@@ -1,0 +1,31 @@
+<p class="dtsr-h">I. INFORMASI PENUGASAN</p>
+<table class="dtsr-info"><tbody>
+<tr><td class="l">No. Dokumen DTS</td><td class="v">{{nomor_dts}}</td><td class="l">Unit / Divisi Auditee</td><td class="v">{{auditee}}</td></tr>
+<tr><td class="l">No. Surat Tugas</td><td class="v">{{ref_spt|…………………………………………}}</td><td class="l">Periode Audit</td><td class="v">{{periode}}</td></tr>
+<tr><td class="l">Ketua Tim Audit</td><td class="v">{{ketua_tim}}</td><td class="l">Anggota Tim Audit</td><td class="v">{{anggota_tim}}</td></tr>
+</tbody></table>
+<p class="dtsr-h">II. DAFTAR TEMUAN</p>
+<p class="dtsr-note">Keterangan Risk Rating: High = berdampak signifikan &amp; perlu tindakan segera · Medium = berdampak sedang · Low = berdampak minor. Sesuaikan dengan tabel risiko yang berlaku di Perusahaan.</p>
+<table class="dtsr-finding" data-repeat="temuan" data-break="between">
+<thead><tr class="dtsr-bar"><td colspan="4">TEMUAN NO. {{temuan.nomor}} <span class="code">Kode Temuan: {{temuan.kode}}</span> {{temuan.status}}</td></tr></thead>
+<tbody>
+<tr><td class="l">Judul Temuan</td><td colspan="3"><strong>{{temuan.judul}}</strong></td></tr>
+<tr><td class="l">Klasifikasi Temuan</td><td class="v">{{temuan.klasifikasi}}</td><td class="l">Risk Rating</td><td class="v">{{temuan.risk}}</td></tr>
+<tr><td class="l">Potensi Exposure (Rp)</td><td class="v">{{temuan.exposure}}</td><td class="l">Unit / PIC Penanggung Jawab (Auditi)</td><td class="v">{{temuan.pic}}</td></tr>
+<tr><td class="l">Kondisi</td><td class="text" colspan="3">{{temuan.kondisi}}</td></tr>
+<tr><td class="l">Kriteria (sebutkan referensi SOP / Kebijakan / Peraturan)</td><td class="text" colspan="3">{{temuan.kriteria}}</td></tr>
+<tr><td class="l">Sebab</td><td class="text" colspan="3">{{temuan.sebab}}</td></tr>
+<tr><td class="l">Akibat</td><td class="text" colspan="3">{{temuan.akibat}}</td></tr>
+<tr><td class="l">Rekomendasi</td><td class="text" colspan="3">{{temuan.rekomendasi}}</td></tr>
+<tr><td class="l">Tanggapan Auditee (Substantif) saat Exit Meeting</td><td class="text" colspan="3">{{temuan.tanggapan_auditee}}</td></tr>
+<tr><td class="l">Rencana Tindak Lanjut (Kesepakatan Exit Meeting)</td><td class="text" colspan="3">{{temuan.rencana_tindak_lanjut}}</td></tr>
+<tr class="dtsr-kes"><td colspan="4">Kesimpulan</td></tr>
+<tr><td class="l">Temuan</td><td class="text" colspan="3">{{temuan.kesimpulan_temuan}}</td></tr>
+<tr><td class="l">Rekomendasi</td><td class="text" colspan="3">{{temuan.kesimpulan_rekomendasi}}</td></tr>
+</tbody>
+</table>
+<p class="dtsr-empty" data-unless="temuan">{{pesan_kosong}}</p>
+<p class="dtsr-footnote">* Setiap temuan hasil pemeriksaan pada engagement ini tercantum sebagai blok Temuan tersendiri.</p>
+<div class="dtsr-sign"><p class="role">Ketua Tim,</p><p>Tanggal: {{tanggal_ketua}}</p><div class="space">&nbsp;</div><p class="name">( {{ketua_tim|Nama}} — Ketua Tim )</p></div>
+<div class="dtsr-sign"><p class="role">Penyelia,</p><p>Tanggal: {{tanggal_penyelia}}</p><div class="space">&nbsp;</div><p class="name">( {{penyelia|Nama}} — Penyelia )</p></div>
+<div class="dtsr-sign"><p class="role">Mengetahui &amp; Menyetujui,<br>Perwakilan Auditee,</p><p>Tanggal: …………………………………………</p><div class="space">&nbsp;</div><p class="name">( Nama &amp; Jabatan )</p></div>

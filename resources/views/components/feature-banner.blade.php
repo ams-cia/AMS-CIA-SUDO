@@ -8,11 +8,14 @@
     'statSubtext' => null,
 ])
 
-<div class="bg-citilinkDarkGreen shadow-lg mb-6 text-white relative transition-all duration-300 hover:shadow-xl border border-white/10 flex flex-row justify-between items-center gap-8" style="padding: 24px 32px; border-radius: 16px;">
+<div class="ams-banner bg-citilinkDarkGreen shadow-lg mb-6 text-white relative transition-all duration-300 hover:shadow-xl border border-white/10 flex flex-row justify-between items-center gap-8" style="padding: 24px 32px; border-radius: 16px;">
     <!-- Subtle Ambient Background Glow (Isolated overflow-hidden wrapper to prevent clipping action dropdowns) -->
     <div class="absolute inset-0 overflow-hidden pointer-events-none" style="border-radius: 16px;">
         <div class="absolute -right-20 -top-20 w-80 h-80 bg-citilinkGreen/10 rounded-full blur-3xl pointer-events-none"></div>
         <div class="absolute -left-20 -bottom-20 w-60 h-60 bg-emerald-400/5 rounded-full blur-3xl pointer-events-none"></div>
+        {{-- Ornamen 3D melayang (gaya di app.css: .ams-banner-orb) --}}
+        <div class="ams-banner-orb ams-banner-orb-a"></div>
+        <div class="ams-banner-orb ams-banner-orb-b"></div>
     </div>
 
     <!-- LEFT COLUMN: Badge (optional) + Title + Description -->

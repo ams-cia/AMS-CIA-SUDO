@@ -76,6 +76,9 @@ class SptReviewTest extends TestCase
         $this->actingAs($this->approver)->post(route('spt.approve', $this->spt))->assertRedirect();
         $this->spt->refresh();
         $this->assertSame(['APPROVED', $this->approver->id], [$this->spt->status, $this->spt->approved_by]);
+        // Engagement dibuat otomatis saat SPT disetujui, langsung di tahap Audit Program
+        $engagement = \App\Models\AuditEngagement::where('spt_id', $this->spt->id)->sole();
+        $this->assertSame(['Audit Program', 'Audit Review'], [$engagement->current_stage, $engagement->title]);
 
         $html = $this->actingAs($this->penyelia)->get(route('spt.show', $this->spt))->assertOk()
             ->assertSee('Disetujui oleh Budi Penanggung pada 09 Okt 2026 16:24.')
@@ -99,7 +102,7 @@ class SptReviewTest extends TestCase
             $this->actingAs($user)->post(route('spt.signed.store', $this->spt), $file())->assertForbidden();
             $this->actingAs($user)->get(route('spt.index'))->assertSee('Belum diunggah')->assertDontSee('Upload SPT TTD');
         }
-        $this->actingAs($this->penyelia)->get(route('spt.index'))->assertSee('Upload SPT TTD')->assertSee('APPROVED')->assertDontSee('COMPLETED');
+        $this->actingAs($this->penyelia)->get(route('spt.index'))->assertSee('Upload SPT TTD')->assertSee('<span>APPROVED</span>', false)->assertDontSee('<span>COMPLETED</span>', false);
         $this->actingAs($this->penyelia)->get(route('spt.show', $this->spt))->assertSee('Upload SPT Bertanda Tangan')->assertSee('Menunggu Penyelia Sari Penyelia mengunggah');
         $this->actingAs($this->approver)->get(route('spt.show', $this->spt))->assertDontSee('Upload SPT Bertanda Tangan');
         $this->actingAs($this->penyelia)->get(route('spt.signed', $this->spt))->assertNotFound();
@@ -117,7 +120,7 @@ class SptReviewTest extends TestCase
         Storage::disk('local')->assertExists($spt->signed_file_path);
         $this->assertContains('SPT selesai (Completed)', $this->approver->notifications()->pluck('data')->pluck('title')->all());
 
-        $this->actingAs($this->approver)->get(route('spt.index'))->assertSee('COMPLETED')->assertSee('Lihat File')->assertSee('12 Okt 2026 10:30')->assertDontSee('Ganti file');
+        $this->actingAs($this->approver)->get(route('spt.index'))->assertSee('<span>COMPLETED</span>', false)->assertSee('Lihat File')->assertSee('12 Okt 2026 10:30')->assertDontSee('Ganti file');
         $this->actingAs($this->penyelia)->get(route('spt.index'))->assertSee('Ganti file');
         $this->actingAs($this->approver)->get(route('spt.signed', $spt))->assertOk();
         $html = $this->actingAs($this->approver)->get(route('spt.show', $spt))->assertOk()
@@ -347,5 +350,52 @@ class SptReviewTest extends TestCase
             ->assertSee('Sari Penyelia')
             ->assertSee('NIP 302023')
             ->assertDontSee('Anggota Tim</div>', false);
+    }
+
+    public function test_spt_index_puts_the_users_spt_first_then_newest_year(): void
+    {
+        $base = [
+            'tanggal_surat' => '2025-06-01', 'lokasi' => 'Tangerang', 'penanggungjawab_id' => $this->approver->id,
+            'menimbang' => 'M', 'mengingat' => 'I', 'memutuskan' => 'U', 'status' => 'APPROVED',
+        ];
+        Spt::create(['nomor_surat' => 'CITILINK/X/ST-010/2024', 'perihal' => 'Audit Lama Milik Tono', 'ketua_tim_id' => $this->outsider->id] + $base);
+        Spt::create(['nomor_surat' => 'CITILINK/X/ST-020/2026', 'perihal' => 'Audit Terbaru Orang Lain'] + $base);
+        Spt::create(['nomor_surat' => 'CITILINK/X/ST-030/2025', 'perihal' => 'Audit Tengah Orang Lain'] + $base);
+
+        $this->actingAs($this->outsider)->get(route('spt.index'))->assertOk()
+            // SPT tempat user terlibat (Ketua Tim) paling atas, lalu tahun terbaru
+            ->assertSeeInOrder(['Audit Lama Milik Tono', 'Anda: Ketua Tim', 'Audit Terbaru Orang Lain', 'Audit Tengah Orang Lain'])
+            ->assertSee('data-mine="1"', false)
+            ->assertSee('data-year="2026"', false)
+            ->assertSee('Semua Tahun');
+
+        // Penanggungjawab melihat SPT REVIEW yang menunggu persetujuannya
+        $this->actingAs($this->approver)->get(route('spt.index'))->assertOk()
+            ->assertSee('Anda: Penanggungjawab')
+            ->assertSee('Menunggu persetujuan Anda');
+    }
+
+    public function test_spt_review_uses_shared_workspace_with_highlighted_steps(): void
+    {
+        $this->comment($this->approver, ['body' => 'Perjelas dasar pertimbangan.']);
+        $html = $this->actingAs($this->approver)->get(route('spt.show', $this->spt))->assertOk()
+            // Bilah atas: Kembali paling kiri, lalu Setujui; pita tahapan tepat di bawahnya, sebelum panel kiri
+            ->assertSeeInOrder(['data-rvw-back', 'Setujui (Approve) SPT', 'data-spt-steps', 'spt-ball', 'data-rvw-chip'], false)
+            ->assertSee('data-spt-document', false)->assertSee('data-rvw-static', false)
+            ->assertSee('1 komentar perlu diperbaiki')->assertSee('Perjelas dasar pertimbangan.')
+            ->getContent();
+
+        // Satu item per bagian dokumen yang dapat dikomentari; bagian yang dikomentari menunggu perbaikan (kuning)
+        preg_match_all('~class="rvw-chip is-(\w+)[^"]*"[^>]*data-rvw-chip="(\w+)"~', $html, $chips, PREG_SET_ORDER);
+        $this->assertSame(array_keys(Spt::COMMENTABLE_SECTIONS), array_column($chips, 2));
+        $this->assertSame('wait', collect($chips)->firstWhere(2, 'menimbang')[1]);
+        $this->assertStringContainsString('aria-current="step"', $html);
+
+        // Setelah disetujui seluruh bagian hijau, tombol cetak & SPT bertanda tangan sebagai tab setelah Completed
+        $this->spt->update(['status' => 'APPROVED', 'approved_by' => $this->approver->id, 'approved_at' => now()]);
+        $html = $this->actingAs($this->penyelia)->get(route('spt.show', $this->spt))->assertOk()
+            ->assertSee('Cetak / Export PDF')->assertDontSee('data-rvw-tab="signed"', false)->getContent();
+        preg_match_all('~class="rvw-chip is-(\w+)~', $html, $tones);
+        $this->assertSame(['done', 'wait', 'done', 'done', 'done', 'done'], $tones[1]); // Menimbang masih punya komentar terbuka
     }
 }

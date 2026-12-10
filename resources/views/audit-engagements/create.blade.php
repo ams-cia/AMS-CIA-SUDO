@@ -1,6 +1,6 @@
 @use('App\Models\AuditEngagement')
 {{-- Form tambah & ubah Audit Engagement. Saat ubah, controller mengirim $engagement (Administrator). --}}
-<x-app-layout>
+<x-app-layout form3d>
     @php
         $engagement ??= null;
         $editing = $engagement !== null;
@@ -164,26 +164,13 @@
                 <p class="font-mono font-black text-lg text-citilinkDarkGreen">{{ $editing ? $engagement->engagement_code : $nextCode }}</p>
                 <p class="text-[10px] text-gray-400">{{ $editing ? 'Kode engagement tidak berubah' : 'Dibuat otomatis berdasarkan tahun mulai' }}</p>
 
-                <p class="mt-5 text-xs font-semibold text-gray-700 mb-2">{{ $editing ? 'Tahap Saat Ini' : 'Tahap Awal' }} <span class="text-red-500">*</span></p>
-                <div class="space-y-1.5 max-h-[22rem] overflow-y-auto pr-1">
-                    {{-- Alur 1–7: SPT → AP → KKP → DTS → LHA → EXSUM → MTL (Closed hanya untuk engagement yang sudah ditutup) --}}
-                    @php
-                        $stageChoices = AuditEngagement::STAGES;
-                        if ($editing && $engagement->current_stage === AuditEngagement::CLOSED) {
-                            $stageChoices[AuditEngagement::CLOSED] = AuditEngagement::stageMeta(AuditEngagement::CLOSED);
-                        }
-                    @endphp
-                    @foreach ($stageChoices as $stage => $meta)
-                        <label class="flex items-start gap-2.5 rounded-lg border p-2.5 cursor-pointer transition"
-                            :class="stage === '{{ $stage }}' ? 'border-citilinkDarkGreen bg-emerald-50' : 'border-gray-200 hover:border-citilinkGreen'">
-                            <input type="radio" name="current_stage" value="{{ $stage }}" x-model="stage" class="mt-0.5 text-citilinkDarkGreen focus:ring-citilinkGreen">
-                            <span>
-                                <span class="block text-xs font-bold text-gray-900">{{ $stage === AuditEngagement::CLOSED ? 'Closed' : $loop->iteration.'. '.$meta['label'].' ('.$meta['code'].')' }}</span>
-                                <span class="block text-[10px] text-gray-500 leading-snug">{{ $meta['description'] }}</span>
-                            </span>
-                        </label>
-                    @endforeach
-                </div>
+                {{-- Tahap tidak dipilih manual: berjalan otomatis mengikuti SPT, Audit Program, KKP, DTS, LHP, dan MTL --}}
+                <p class="mt-5 text-xs font-semibold text-gray-700 mb-1">{{ $editing ? 'Tahap Saat Ini' : 'Tahap' }}</p>
+                @if ($editing)
+                    @php $stageMeta = AuditEngagement::stageMeta($engagement->current_stage); @endphp
+                    <p class="text-sm font-bold text-citilinkDarkGreen">{{ $engagement->current_stage === AuditEngagement::CLOSED ? 'Closed' : $stageMeta['label'].' ('.$stageMeta['code'].')' }}</p>
+                @endif
+                <p class="text-[10px] text-gray-500 leading-snug"><i class="fa-solid fa-wand-magic-sparkles mr-1 text-citilinkDarkGreen"></i>Ditentukan otomatis: SPT disetujui → Audit Program → (AP Completed) KKP → DTS → LHA → MTL → Closed.</p>
             </div>
 
             <button type="submit" class="w-full py-3 bg-citilinkDarkGreen hover:bg-emerald-800 text-white text-sm font-bold rounded-xl shadow-md flex items-center justify-center gap-2">
@@ -205,7 +192,6 @@
                 departmentId: config.departmentId,
                 leadId: config.leadId,
                 objective: config.objective,
-                stage: @js(old('current_stage', $engagement?->current_stage ?? array_key_first(AuditEngagement::STAGES))),
                 sptTeams: config.sptTeams,
                 auditorList: config.auditorList,
 

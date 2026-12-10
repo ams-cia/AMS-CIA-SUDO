@@ -73,10 +73,9 @@ class AuditProgramTest extends TestCase
         $this->actingAs($this->lead)->get(route('spt.show', $spt))->assertOk()
             ->assertSee('Audit Program (0)')->assertSee('Buat Audit Program')
             ->assertSee(route('audit-programs.create', ['spt' => $spt->id]), false);
-        foreach ([$this->auditor, $admin] as $user) {
-            $this->actingAs($user)->get(route('spt.show', $spt))->assertOk()
-                ->assertSee('Audit Program (0)')->assertDontSee('Buat Audit Program');
-        }
+        $this->actingAs($this->auditor)->get(route('spt.show', $spt))->assertOk()->assertSee('Audit Program (0)')->assertDontSee('Buat Audit Program');
+        // Nama yang tidak ada di SPT (termasuk Administrator) tidak melihat Audit Program-nya
+        $this->actingAs($admin)->get(route('spt.show', $spt))->assertOk()->assertDontSee('Audit Program (0)')->assertDontSee('Buat Audit Program');
 
         // Dibuka dari SPT: engagement SPT terpilih dan informasi SPT disinkronkan ke form
         $response = $this->actingAs($this->lead)->get(route('audit-programs.create', ['spt' => $spt->id]))
@@ -111,7 +110,7 @@ class AuditProgramTest extends TestCase
 
         // Form ubah (Ketua Tim tetap dapat mengubah Audit Program-nya) memakai sinkronisasi yang sama
         $this->actingAs($this->lead)->get(route('audit-programs.edit', $existing))->assertOk()->assertSee('Informasi Surat Perintah Tugas');
-        $this->actingAs($admin)->get(route('audit-programs.edit', $existing))->assertOk()->assertSee('Informasi Surat Perintah Tugas');
+        $this->actingAs($this->superAdmin())->get(route('audit-programs.edit', $existing))->assertOk()->assertSee('Informasi Surat Perintah Tugas');
     }
 
     private function procedure(array $overrides = []): AuditProcedure
@@ -138,7 +137,7 @@ class AuditProgramTest extends TestCase
     public function test_store_validates_and_notifies_auditor(): void
     {
         // Tambah prosedur hanya oleh Ketua Tim SPT engagement (bukan Anggota Tim, bukan Administrator)
-        $admin = $this->admin();
+        $admin = $this->superAdmin();
         $this->actingAs($this->auditor)->post(route('audit-programs.store'), $this->payload())->assertForbidden();
         $this->actingAs($admin)->post(route('audit-programs.store'), $this->payload())->assertForbidden();
         $this->assertSame(0, AuditProcedure::count());
@@ -149,15 +148,14 @@ class AuditProgramTest extends TestCase
         $this->actingAs($this->lead)->get(route('audit-programs.create', ['engagement' => $this->engagement->id]))->assertOk()
             ->assertSee('Judul Audit')->assertDontSee('Area Audit')->assertDontSee('name="methods[]"', false)->assertDontSee('name="sample_type"', false);
 
-        // Auditor pelaksana harus dari tim SPT engagement
-        $this->actingAs($this->lead)->post(route('audit-programs.store'), $this->payload(['auditor_ids' => [$this->auditor->id, User::factory()->create()->id]]))
-            ->assertSessionHasErrors('auditor_ids');
-        $this->actingAs($this->lead)->post(route('audit-programs.store'), $this->payload(['auditor_ids' => []]))
-            ->assertSessionHasErrors('auditor_ids');
+        // Auditor Pelaksana tidak dipilih di Audit Program (anggota tim ditetapkan di menu SPT)
+        $this->actingAs($this->lead)->get(route('audit-programs.create', ['engagement' => $this->engagement->id]))->assertOk()
+            ->assertDontSee('Auditor Pelaksana')->assertDontSee('name="auditor_ids[]"', false);
 
         Storage::fake('local');
         $response = $this->actingAs($this->lead)->post(route('audit-programs.store'), $this->payload([
-            'auditor_ids' => [$this->auditor->id, $this->lead->id],
+            // Nilai kiriman lama diabaikan: auditor mengikuti tim SPT
+            'auditor_ids' => [User::factory()->create()->id],
             'result' => 'Dari 100 sampel ditemukan 3 pembayaran ganda.',
             'files' => [UploadedFile::fake()->create('ap-vendor.xlsx', 30), UploadedFile::fake()->create('invoice.pdf', 20)],
         ]));
@@ -165,7 +163,7 @@ class AuditProgramTest extends TestCase
         $procedure = AuditProcedure::first();
         $response->assertRedirect(route('audit-programs.show', $procedure));
         $this->assertSame('Not Started', $procedure->status);   // Status Awal dihapus dari form
-        $this->assertSame($this->auditor->id, $procedure->auditor_id); // auditor utama = pilihan pertama
+        $this->assertSame($this->lead->id, $procedure->auditor_id); // auditor utama = Ketua Tim SPT
         $this->assertEqualsCanonicalizing([$this->auditor->id, $this->lead->id], $procedure->auditors()->pluck('users.id')->all());
         $this->assertSame(['Substantive Testing', 'Analytical Review'], $procedure->methods);
         $this->assertSame('Substantive Testing, Analytical Review', $procedure->method);
@@ -178,7 +176,7 @@ class AuditProgramTest extends TestCase
         $this->actingAs($this->lead)->get(route('audit-programs.show', $procedure))
             ->assertOk()->assertSee('RUANG LINGKUP PEMERIKSAAN')->assertSee('ap-vendor.xlsx')->assertSee('Pilih atau seret banyak file sekaligus')
             ->assertSeeInOrder(['data-ap-document', 'data-ap-side', 'Audit Engagement', 'data-ap-files', 'Dokumen / File Pendukung'], false)
-            ->assertDontSee('Prosedur Pengujian')->assertDontSee('Hasil / Penyelesaian Pemeriksaan &amp; Reviu', false)->assertDontSee('Kriteria / Referensi');
+            ->assertDontSee('Prosedur Pengujian')->assertDontSee('Hasil / Penyelesaian Pemeriksaan &amp; Tinjauan', false)->assertDontSee('Kriteria / Referensi');
         $this->actingAs($this->auditor)->post(route('audit-programs.documents', $procedure), ['files' => [UploadedFile::fake()->create('bukti.pdf', 10)]])
             ->assertForbidden();
         $this->actingAs($admin)->post(route('audit-programs.documents', $procedure), ['files' => [UploadedFile::fake()->create('bukti.pdf', 10)]])
@@ -187,7 +185,7 @@ class AuditProgramTest extends TestCase
         $this->assertNull($procedure->started_at);
         $this->assertSame(1, $this->auditor->notifications()->count());
 
-        // Auditor kedua ikut tercatat sebagai pelaksana: boleh memulai, tidak boleh mereviu
+        // Auditor kedua ikut tercatat sebagai pelaksana: boleh memulai, tidak boleh meninjau
         $this->actingAs($this->auditor)->get(route('audit-programs.index'))->assertOk();
         $this->assertStringContainsString('Sofyan Irawan', $procedure->fresh()->auditor_names);
     }
@@ -200,22 +198,35 @@ class AuditProgramTest extends TestCase
         $procedure = $this->procedure();
         $status = fn (User $user, string $to, array $extra = []) => $this->actingAs($user)->patch(route('audit-programs.status', $procedure), ['status' => $to] + $extra);
 
-        $status($this->auditor, 'In Progress');
+        // Mulai pengerjaan: hanya Ketua Tim SPT
+        $status($this->auditor, 'In Progress')->assertForbidden();
+        $status($this->lead, 'In Progress');
         $this->assertSame('In Progress', $procedure->fresh()->status);
 
-        // Tidak boleh selesai tanpa hasil pengujian
-        $status($this->auditor, 'Completed')->assertSessionHasErrors('result');
-        $status($this->auditor, 'Completed', ['result' => 'Tidak ada pengecualian.']);
+        // Diajukan ke Penyelia hanya oleh Ketua Tim (bukan auditor pelaksana / Penyelia); tidak boleh tanpa hasil pengujian
+        $status($this->auditor, 'Completed', ['result' => 'x'])->assertForbidden();
+        $status($penyelia, 'Completed', ['result' => 'x'])->assertForbidden();
+        $status($this->lead, 'Completed')->assertSessionHasErrors('result');
+        $status($this->lead, 'Completed', ['result' => 'Tidak ada pengecualian.']);
         $this->assertSame('Completed', $procedure->fresh()->status);
-        $this->assertTrue($this->lead->notifications()->exists());
+        $this->assertTrue($penyelia->notifications()->exists()); // diajukan ke Penyelia
 
         // Tahap 1 hanya oleh Penyelia: Penanggungjawab belum dapat menyetujui sebelum Penyelia memeriksa
         $status($pj, 'Reviewed')->assertSessionHasErrors('status');
-        foreach ([$this->auditor, $this->lead, $pj, $this->admin()] as $user) {
+        foreach ([$this->auditor, $this->lead, $pj, $this->superAdmin()] as $user) {
             $status($user, 'Penyelia Reviewed')->assertForbidden();
         }
-        $this->actingAs($pj)->get(route('audit-programs.show', $procedure))->assertOk()
-            ->assertSee('Menunggu diperiksa (direview) oleh Penyelia Triksy Rishen')->assertDontSee('Setujui — Direview oleh');
+        $html = $this->actingAs($pj)->get(route('audit-programs.show', $procedure))->assertOk()
+            ->assertSee('Menunggu diperiksa (direview) oleh Penyelia Triksy Rishen')->assertDontSee('Setujui — Approved')
+            // Penanggungjawab belum punya tombol submit, tetapi tetap dapat mereview lewat komentar
+            ->assertSee('Persetujuan Penanggungjawab tersedia setelah Penyelia Triksy Rishen')->assertSee('tetap dapat mereview')->getContent();
+        // Submitted sudah dilakukan: bolanya dicentang, giliran Penyelia
+        preg_match_all('~data-step="(\w+)"~', $html, $states);
+        $this->assertSame(['done', 'done', 'done', 'current', 'todo', 'todo'], $states[1]);
+        // Belum di-approve: tahap tinjauan tetap "Direview oleh ..."
+        $this->assertStringContainsString('Direview oleh Penyelia', $html);
+        $this->assertStringContainsString('Direview oleh Penanggungjawab', $html);
+        $this->assertStringNotContainsString('Approved Penyelia', $html);
 
         // Dikembalikan (oleh Penyelia) wajib dengan catatan
         $status($this->lead, 'In Progress', ['review_note' => 'x'])->assertForbidden();
@@ -224,23 +235,28 @@ class AuditProgramTest extends TestCase
         $this->assertSame(['In Progress', 'Lengkapi bukti sampel 12.'], [$procedure->fresh()->status, $procedure->fresh()->review_note]);
 
         // Diperbaiki → Direview oleh Penyelia
-        $status($this->auditor, 'Completed', ['result' => 'Bukti dilengkapi.']);
-        $this->actingAs($penyelia)->get(route('audit-programs.show', $procedure))->assertSee('Setujui — Direview oleh Penyelia');
+        $status($this->lead, 'Completed', ['result' => 'Bukti dilengkapi.']);
+        $this->actingAs($penyelia)->get(route('audit-programs.show', $procedure))->assertSee('Setujui — Approved Penyelia');
         $status($penyelia, 'Penyelia Reviewed', ['review_note' => 'OK']);
         $fresh = $procedure->fresh();
         $this->assertSame(['Penyelia Reviewed', $penyelia->id, null], [$fresh->status, $fresh->penyelia_reviewed_by, $fresh->reviewed_by]);
-        $this->assertFalse($this->engagement->fresh()->auditProgramApproved()); // KKP belum dapat dibuat
+        $this->assertFalse($this->engagement->fresh()->auditProgramCompleted()); // KKP belum dapat dibuat
+        // Daftar: status langsung berganti menjadi "Approved Penyelia" setelah Penyelia submit
+        $row = collect($this->actingAs($pj)->get(route('audit-programs.index'))->assertOk()->assertSee('Approved Penyelia')->viewData('rows'))->firstWhere('id', $procedure->id);
+        $this->assertSame(['Penyelia Reviewed', 'Approved Penyelia'], [$row['status_key'], $row['status_label']]);
 
         // Tahap 2 hanya oleh Penanggungjawab
-        foreach ([$penyelia, $this->lead, $this->auditor, $this->admin()] as $user) {
+        foreach ([$penyelia, $this->lead, $this->auditor, $this->superAdmin()] as $user) {
             $status($user, 'Reviewed')->assertForbidden();
         }
         $this->actingAs($penyelia)->get(route('audit-programs.show', $procedure))->assertSee('Menunggu persetujuan Penanggungjawab Rudi Djusin');
         $html = $this->actingAs($pj)->get(route('audit-programs.show', $procedure))->assertOk()
-            ->assertSee('Setujui — Direview oleh Penanggungjawab')
-            ->assertSeeInOrder(['Not Started', 'In Progress', 'Submitted', 'Direview oleh Penyelia', 'Diperiksa', 'Direview oleh Penanggungjawab', 'Disetujui', 'Completed', 'AP bertanda tangan diunggah'])->getContent();
+            ->assertSee('Setujui — Approved Penanggung Jawab')
+            ->assertSeeInOrder(['Not Started', 'In Progress', 'Submitted', 'Approved Penyelia', 'Disetujui Penyelia', 'Direview oleh Penanggungjawab', 'Menunggu persetujuan', 'Completed', 'AP bertanda tangan diunggah'])->getContent();
+        // Penyelia sudah approve: bola "Approved Penyelia" dicentang, giliran "Direview oleh Penanggungjawab"
         preg_match_all('~data-step="(\w+)"~', $html, $states);
-        $this->assertSame(['done', 'done', 'done', 'current', 'todo', 'todo'], $states[1]);
+        $this->assertSame(['done', 'done', 'done', 'done', 'current', 'todo'], $states[1]);
+        $this->assertStringNotContainsString('data-pj-waiting', $html);
         // Belum disetujui Penanggungjawab: Audit Program bertanda tangan belum dapat diunggah
         Storage::fake('local');
         $signed = fn (string $name = 'ap-ttd.pdf') => ['signed_file' => UploadedFile::fake()->create($name, 200)];
@@ -249,9 +265,17 @@ class AuditProgramTest extends TestCase
         $status($pj, 'Reviewed');
         $fresh = $procedure->fresh();
         $this->assertSame(['Reviewed', $pj->id, $penyelia->id], [$fresh->status, $fresh->reviewed_by, $fresh->penyelia_reviewed_by]);
-        $this->assertTrue($this->engagement->fresh()->auditProgramApproved());
+        // Approved Penanggung Jawab: Ketua Tim tidak dapat mengedit lagi (tombol terkunci), dokumen pendukung tetap dapat diunggah
+        $this->actingAs($this->lead)->get(route('audit-programs.show', $procedure))->assertOk()
+            ->assertDontSee(route('audit-programs.edit', $procedure))->assertSee('data-edit-locked', false)->assertSee('Pilih atau seret banyak file sekaligus');
+        $this->actingAs($this->lead)->get(route('audit-programs.edit', $procedure))->assertForbidden();
+        $this->actingAs($this->lead)->put(route('audit-programs.update', $procedure), $this->payload())->assertForbidden();
+        $this->actingAs($this->superAdmin())->get(route('audit-programs.edit', $procedure))->assertOk();
+        // Approved Penanggung Jawab belum Completed: AP bertanda tangan belum diunggah, KKP belum terbuka
+        $this->assertFalse($this->engagement->fresh()->auditProgramCompleted());
+        $this->assertNotSame('KKP', $this->engagement->fresh()->current_stage);
         $this->actingAs($this->auditor)->get(route('audit-programs.show', $procedure))
-            ->assertSee('Direview oleh Penyelia Triksy Rishen')->assertSee('Direview oleh Penanggungjawab Rudi Djusin');
+            ->assertSee('Approved Penyelia Triksy Rishen')->assertSee('Approved Penanggung Jawab Rudi Djusin');
 
         // Tahap akhir Completed: hanya Ketua Tim yang mengunggah Audit Program bertanda tangan basah
         $steps = function (User $user) use ($procedure) {
@@ -261,7 +285,7 @@ class AuditProgramTest extends TestCase
         };
         $this->assertSame(['done', 'done', 'done', 'done', 'done', 'current'], $steps($pj));
         $this->actingAs($pj)->get(route('audit-programs.show', $procedure))->assertSee('Menunggu Ketua Tim Sofyan Irawan mengunggah')->assertDontSee('Upload Audit Program Bertanda Tangan');
-        foreach ([$pj, $penyelia, $this->auditor, $this->admin()] as $user) {
+        foreach ([$pj, $penyelia, $this->auditor, $this->superAdmin()] as $user) {
             $this->actingAs($user)->post(route('audit-programs.signed.store', $procedure), $signed())->assertForbidden();
         }
         $this->actingAs($this->lead)->get(route('audit-programs.show', $procedure))->assertSee('Upload Audit Program Bertanda Tangan');
@@ -272,12 +296,17 @@ class AuditProgramTest extends TestCase
         $this->assertSame(['Reviewed', 'Completed', 'ap-ttd.pdf', $this->lead->id], [$fresh->status, $fresh->status_label, $fresh->signed_file_name, $fresh->signed_uploaded_by]);
         Storage::disk('local')->assertExists($fresh->signed_file_path);
         $this->assertSame(['done', 'done', 'done', 'done', 'done', 'done'], $steps($pj));
+        // Audit Program Completed: engagement otomatis masuk tahap KKP dan KKP terbuka untuk Anggota Tim
+        $engagement = $this->engagement->fresh();
+        $this->assertTrue($engagement->auditProgramCompleted());
+        $this->assertSame('KKP', $engagement->current_stage);
+        $this->assertSame(['KKP', 'Otomatis', true], [last($engagement->stage_history)['stage'], last($engagement->stage_history)['by'], last($engagement->stage_history)['auto']]);
         $this->actingAs($pj)->get(route('audit-programs.show', $procedure))->assertSee('Completed — Audit Program bertanda tangan diunggah oleh Sofyan Irawan')->assertSee('Lihat File');
         $this->actingAs($pj)->get(route('audit-programs.signed', $procedure))->assertOk();
         $this->assertContains("Audit Program {$procedure->procedure_code} selesai (Completed)", $pj->notifications()->pluck('data')->pluck('title')->all());
         // Daftar: KKP di kanan Engagement, Judul Audit, Ruang Lingkup; tanpa Metode / Sampel / Tujuan
         $list = $this->actingAs($pj)->get(route('audit-programs.index'))->assertOk()
-            ->assertSeeInOrder(['ID Prosedur', 'Engagement', 'KKP', 'Judul Audit', 'Ruang Lingkup', 'Auditor', 'Status', 'AP Bertanda Tangan', 'Upload AP TTD'])
+            ->assertSeeInOrder(['ID Audit Program', 'Judul Audit', 'Ruang Lingkup', 'Auditor', 'Status', 'AP Bertanda Tangan', 'Upload AP TTD'])
             ->assertDontSee('>Metode<', false)->assertDontSee('>Sampel<', false)->assertDontSee('>Tujuan<', false)->assertDontSee('Area Audit');
         $row = collect($list->viewData('rows'))->firstWhere('id', $procedure->id);
         $this->assertSame(['Completed', 'Signed', 'Pembayaran vendor periode Januari–Desember 2025.'], [$row['status_label'], $row['status_key'], $row['scope']]);
@@ -292,6 +321,21 @@ class AuditProgramTest extends TestCase
         $status($pj, 'In Progress', ['review_note' => 'Perlu pengujian tambahan.']);
         $fresh = $procedure->fresh();
         $this->assertSame(['In Progress', null, null, null], [$fresh->status, $fresh->reviewed_by, $fresh->penyelia_reviewed_by, $fresh->signed_file_path]);
+        // Dibuka kembali oleh Penanggungjawab: Ketua Tim dapat mengedit lagi
+        $this->actingAs($this->lead)->get(route('audit-programs.edit', $procedure))->assertOk();
+        $this->actingAs($this->lead)->get(route('audit-programs.show', $procedure))->assertSee(route('audit-programs.edit', $procedure))->assertDontSee('data-edit-locked', false);
+
+        // Hanya Ketua Tim yang mengajukan: Penanggungjawab, Penyelia (meski juga auditor pelaksana), dan auditor tidak; tombolnya juga tidak tampil
+        $procedure->auditors()->syncWithoutDetaching([$penyelia->id]);
+        $status($pj, 'Completed', ['result' => 'Diselesaikan PJ.'])->assertForbidden();
+        $status($penyelia, 'Completed', ['result' => 'Diselesaikan Penyelia.'])->assertForbidden();
+        foreach ([$pj, $penyelia, $this->auditor] as $user) {
+            $this->actingAs($user)->get(route('audit-programs.show', $procedure))->assertOk()
+                ->assertDontSee('Selesaikan & Ajukan untuk Ditinjau', false)->assertSee('sedang disusun oleh tim pemeriksa');
+        }
+        $this->actingAs($this->lead)->get(route('audit-programs.show', $procedure))->assertSee('Selesaikan & Ajukan untuk Ditinjau', false);
+        $status($this->lead, 'Completed', ['result' => 'Diselesaikan Ketua Tim.']);
+        $this->assertSame('Completed', $procedure->fresh()->status);
     }
 
     public function test_document_follows_da004ap_and_supervisors_comment_on_it(): void
@@ -300,7 +344,8 @@ class AuditProgramTest extends TestCase
         $penyelia = User::factory()->create(['first_name' => 'Triksy', 'last_name' => 'Rishen']);
         $this->engagement->spt->update(['penanggungjawab_id' => $pj->id, 'penyelia_id' => $penyelia->id, 'tanggal_mulai' => '2026-01-16', 'tanggal_selesai' => '2026-05-29']);
 
-        // Tiap bagian / butir: checklist Pelaksana, Waktu (teks bebas), Keterangan
+        // Tiap butir III–V: checklist Pelaksana, Waktu (teks bebas), Keterangan; I & II hanya Keterangan
+        // (Pelaksana & Waktu yang tetap terkirim untuk I & II dibuang)
         $rows = [
             'tujuan' => ['pelaksana' => ['Ketua Tim'], 'waktu' => '2 hari', 'keterangan' => 'Minggu pertama'],
             'pendahuluan' => ['items' => [
@@ -318,12 +363,14 @@ class AuditProgramTest extends TestCase
         ];
         $this->actingAs($this->lead)->get(route('audit-programs.create', ['engagement' => $this->engagement->id]))->assertOk()
             ->assertSee('data-ap-rows', false)->assertSee('Tambah Butir')->assertSee('Contoh: Feb week 3 atau Feb week 3 - Mar week 4')
-            ->assertSee('name="program_rows[tujuan][pelaksana][]" value="Penanggung Jawab"', false)
+            ->assertDontSee('name="program_rows[tujuan][pelaksana][]"', false)->assertDontSee('name="program_rows[tujuan][waktu]"', false)
+            ->assertDontSee('name="program_rows[ruang_lingkup][pelaksana][]"', false)->assertSee('name="program_rows[tujuan][keterangan]"', false)
             ->assertSee('name="program_rows[penyelesaian][items][6][pelaksana][]" value="Anggota Tim"', false);
 
         $this->actingAs($this->lead)->post(route('audit-programs.store'), $this->payload(['audit_period' => 'Januari s.d. Desember 2025', 'program_rows' => $rows]))->assertRedirect();
         $procedure = AuditProcedure::sole();
-        $this->assertSame(['Januari s.d. Desember 2025', '2 hari', ['Ketua Tim']], [$procedure->audit_period, $procedure->row('tujuan', 'waktu'), $procedure->rowExecutors('tujuan')]);
+        $this->assertSame(['Januari s.d. Desember 2025', null, [], 'Minggu pertama'],
+            [$procedure->audit_period, $procedure->row('tujuan', 'waktu'), $procedure->rowExecutors('tujuan'), $procedure->row('tujuan', 'keterangan')]);
         // Kolom teks lama mengikuti butir
         $this->assertSame(['1. Pelajari SOP pembayaran vendor.', "1. Pemeriksaan informasi dan data\n2. Wawancara dengan pengguna"], [$procedure->preliminary_steps, $procedure->steps]);
         $this->assertSame(
@@ -336,20 +383,28 @@ class AuditProgramTest extends TestCase
 
         // Dokumen DA-004AP pada pratinjau & halaman cetak: Pelaksana & Waktu per butir
         foreach (['audit-programs.show', 'audit-programs.print'] as $route) {
-            $this->actingAs($penyelia)->get(route($route, $procedure))->assertOk()->assertSeeInOrder([
+            $this->actingAs($penyelia)->get(route($route, $procedure))->assertOk()->assertDontSee('2 hari')->assertSeeInOrder([
                 'data-ap-document', 'Satuan Pengawasan Intern', 'AUDIT PROGRAM', 'FINANCE DEPARTMENT AUDIT', 'Ref. :', 'CITILINK/JKTDZQG/ST-010/2026',
                 'No. KKP', $procedure->working_paper_code, 'Obyek Pemeriksaan', 'Finance', 'Sasaran Pemeriksaan', 'Periode Pemeriksaan', 'Januari s.d. Desember 2025',
                 'Tanggal Pelaksanaan', '16 Januari 2026 s.d. 29 Mei 2026',
                 'NO', 'URAIAN', 'PELAKSANA', 'WAKTU', 'KETERANGAN',
-                'TUJUAN PEMERIKSAAN', 'Memastikan pembayaran kepada vendor', 'Ketua Tim', '2 hari', 'Minggu pertama',
-                // Bagian tanpa centang: bawaan Penyelia, Ketua Tim, Anggota Tim (satu per baris)
-                'RUANG LINGKUP PEMERIKSAAN', 'Penyelia,', 'Ketua Tim,', 'Anggota Tim',
+                // I & II: kolom Pelaksana & Waktu kosong, hanya Keterangan
+                'TUJUAN PEMERIKSAAN', 'Memastikan pembayaran kepada vendor', '<td class="c"></td>', '<td class="c"></td>', 'Minggu pertama',
+                'RUANG LINGKUP PEMERIKSAAN', '<td class="c"></td>', '<td class="c"></td>',
                 'LANGKAH KERJA PENDAHULUAN', 'data-ap-item="pendahuluan.0"', 'Pelajari SOP pembayaran vendor.', 'Penyelia,', 'Ketua Tim', 'Feb week 2',
                 'LANGKAH KERJA LANJUTAN', 'data-ap-item="lanjutan.0"', 'Pemeriksaan informasi dan data', 'Anggota Tim,', 'Ketua Tim', 'Feb week 3 - Mar week 4', 'Data PNR',
                 'data-ap-item="lanjutan.1"', 'Wawancara dengan pengguna', 'Bukan Peran?', 'Mar week 1',
                 'PENYELESAIAN PEMERIKSAAN', 'Daftar Temuan Sementara', 'Ketua Tim', 'Apr week 1', 'Exit Meeting', 'Executive Summary', 'Penanggung Jawab', 'Apr week 2',
                 'Disiapkan Oleh:', 'Sofyan Irawan', 'Ketua Tim', 'Diperiksa Oleh:', 'Triksy Rishen', 'Penyelia', 'Disetujui Oleh:', 'Rudi Djusin', 'Penanggung Jawab',
             ], false);
+        }
+
+        // Ruang kerja review 3 panel (sama seperti KKP, DTS, Laporan): bagian I-V, tab Informasi & Dokumen, dokumen per halaman A4
+        $html = $this->actingAs($penyelia)->get(route('audit-programs.show', $procedure))->assertOk()
+            ->assertSee('data-rvw-chip="lanjutan"', false)->assertSee('data-rvw-pane="info"', false)->assertDontSee('data-rvw-pane="signed"', false)->getContent();
+        $this->assertSame(5, substr_count($html, 'data-rvw-chip='));
+        foreach (['tujuan', 'ruang_lingkup', 'pendahuluan', 'lanjutan', 'penyelesaian'] as $row) {
+            $this->assertStringContainsString('data-ap-row="'.$row.'"', $html);
         }
 
         // Komentar pada teks dokumen: Penyelia, Penanggungjawab, Ketua Tim — bukan auditor pelaksana / luar tim
@@ -362,7 +417,7 @@ class AuditProgramTest extends TestCase
         $comment($penyelia, ['section' => 'lanjutan.9'])->assertStatus(422); // butir tidak ada
         $thread = $comment($penyelia)->assertCreated()->json('focus');
         $comment($pj, ['body' => 'Tambahkan periode.', 'section' => 'objective', 'quote' => 'Memastikan', 'start_offset' => 0, 'end_offset' => 10])->assertCreated();
-        $this->assertContains('Komentar reviu baru pada Audit Program', $this->lead->notifications()->pluck('data')->pluck('title')->all());
+        $this->assertContains('Komentar tinjauan baru pada Audit Program', $this->lead->notifications()->pluck('data')->pluck('title')->all());
 
         $threads = $this->actingAs($this->lead)->getJson(route('audit-programs.comments.index', $procedure))->assertOk()->json('threads');
         $this->assertSame(['I. Tujuan Pemeriksaan', 'III. Langkah Kerja Pendahuluan · butir 1'], array_column($threads, 'section_label'));
@@ -388,16 +443,15 @@ class AuditProgramTest extends TestCase
 
         $this->actingAs(User::factory()->create())->patch(route('audit-programs.status', $procedure), ['status' => 'In Progress'])->assertForbidden();
 
-        Role::findOrCreate('Admin');
-        $admin = User::factory()->create();
-        $admin->assignRole('Admin');
-        $this->actingAs($admin)->patch(route('audit-programs.status', $procedure), ['status' => 'In Progress'])->assertRedirect();
+        // Administrator tidak ada di SPT: ikut ditolak; Super Admin boleh
+        $this->actingAs($this->admin())->patch(route('audit-programs.status', $procedure), ['status' => 'In Progress'])->assertForbidden();
+        $this->actingAs($this->superAdmin())->patch(route('audit-programs.status', $procedure), ['status' => 'In Progress'])->assertRedirect();
     }
 
     public function test_only_admin_edits_and_deletes_procedure(): void
     {
         $procedure = $this->procedure();
-        $admin = $this->admin();
+        $admin = $this->superAdmin();
 
         // Ubah: Ketua Tim SPT engagement atau Administrator; hapus tetap Administrator
         $this->actingAs($this->auditor)->get(route('audit-programs.edit', $procedure))->assertForbidden();
@@ -436,7 +490,7 @@ class AuditProgramTest extends TestCase
         $this->procedure();
         $this->procedure(['status' => 'In Progress']);
         AuditProcedure::create(['audit_engagement_id' => $this->engagement->id, 'area' => 'Budget', 'objective' => 'x', 'method' => 'Compliance Testing', 'sample_type' => 'Sample', 'sample_size' => 6, 'auditor_id' => $this->auditor->id, 'status' => 'Reviewed', 'procedure_code' => 'APR-2026-003', 'working_paper_code' => 'KKP-2026-003']);
-        $user = User::factory()->create();
+        $user = $this->engagement->spt->penanggungjawab;
 
         $response = $this->actingAs($user)->get(route('audit-programs.index', ['engagement' => $this->engagement->id]));
         $response->assertOk()->assertSee('Penyelesaian Prosedur')->assertSee('APR-2026-001')->assertSee('KKP-2026-002');
@@ -458,7 +512,16 @@ class AuditProgramTest extends TestCase
         $this->actingAs($this->lead)->post(route('audit-programs.store'), $this->payload(['audit_engagement_id' => $other->id, 'auditor_ids' => [$this->lead->id]]))->assertForbidden();
 
         $this->actingAs($user)->get(route('audit-programs.show', AuditProcedure::first()))
-            ->assertOk()->assertSee('Account Payable &amp; Disbursement', false)->assertSee('Mulai Pengujian');
+            ->assertOk()->assertSee('Account Payable &amp; Disbursement', false)
+            // Penanggungjawab tidak berwenang memulai, jadi tombolnya tidak tampil
+            ->assertDontSee('Mulai Pengujian')->assertSee('belum dimulai oleh tim pemeriksa');
+        // Mulai pengerjaan hanya oleh Ketua Tim SPT (dan Administrator); anggota / auditor pelaksana tidak
+        $this->actingAs($this->auditor)->get(route('audit-programs.show', AuditProcedure::first()))->assertDontSee('Mulai Pengujian')->assertSee('Pengerjaan dimulai oleh Ketua Tim Sofyan Irawan');
+        $this->actingAs($this->lead)->get(route('audit-programs.show', AuditProcedure::first()))->assertSee('Mulai Pengujian');
+        $this->actingAs($this->superAdmin())->get(route('audit-programs.show', AuditProcedure::first()))->assertSee('Mulai Pengujian');
+
+        // Urutan bawaan daftar: tahun / nomor terbaru lebih dulu
+        $this->assertSame(['APR-2026-003', 'APR-2026-002', 'APR-2026-001'], collect($response->viewData('rows'))->pluck('code')->all());
 
         // Sinkron ke Audit Engagement
         $this->actingAs($user)->get(route('audit-engagements.show', $this->engagement))
@@ -535,27 +598,132 @@ class AuditProgramTest extends TestCase
         $this->assertSame(['Prosedur audit ditugaskan kepada Anda'], $titles($this->auditor));
         $this->assertSame([], $titles($this->lead)); // pelaku aksi tidak dikirimi
 
-        // Mulai dikerjakan → selesai & minta reviu (oleh auditor pelaksana)
-        $this->actingAs($this->auditor)->patch(route('audit-programs.status', $procedure), ['status' => 'In Progress']);
-        $this->actingAs($this->auditor)->patch(route('audit-programs.status', $procedure), ['status' => 'Completed', 'result' => 'Selesai diuji.']);
-        $expected = ['Audit Program baru disusun', "Prosedur {$procedure->procedure_code} mulai dikerjakan", "Prosedur {$procedure->procedure_code} selesai — menunggu reviu Penyelia"];
+        // Mulai dikerjakan → selesai & diajukan untuk ditinjau (keduanya oleh Ketua Tim)
+        $this->actingAs($this->auditor)->patch(route('audit-programs.status', $procedure), ['status' => 'In Progress'])->assertForbidden();
+        $this->actingAs($this->lead)->patch(route('audit-programs.status', $procedure), ['status' => 'In Progress']);
+        $this->actingAs($this->lead)->patch(route('audit-programs.status', $procedure), ['status' => 'Completed', 'result' => 'Selesai diuji.']);
+        $expected = ['Audit Program baru disusun', "Prosedur {$procedure->procedure_code} mulai dikerjakan", "Prosedur {$procedure->procedure_code} selesai — menunggu ditinjau Penyelia"];
         $this->assertEqualsCanonicalizing($expected, $titles($pj));
         $this->assertEqualsCanonicalizing($expected, $titles($penyelia));
-        $this->assertCount(2, $titles($this->lead)); // Ketua Tim ikut diberi tahu
-        $this->assertTrue((bool) $pj->notifications()->get()->firstWhere('data.title', "Prosedur {$procedure->procedure_code} selesai — menunggu reviu Penyelia")->data['important']);
+        $this->assertCount(0, $titles($this->lead)); // mulai & pengajuan dilakukan Ketua Tim sendiri: pelaku tidak dikirimi
+        $this->assertTrue((bool) $pj->notifications()->get()->firstWhere('data.title', "Prosedur {$procedure->procedure_code} selesai — menunggu ditinjau Penyelia")->data['important']);
 
         // Direview Penyelia: Penanggungjawab & Ketua Tim diberi tahu untuk persetujuan akhir
         $this->actingAs($penyelia)->patch(route('audit-programs.status', $procedure), ['status' => 'Penyelia Reviewed']);
-        $waiting = "Prosedur {$procedure->procedure_code} direview Penyelia — menunggu persetujuan Penanggungjawab";
+        $waiting = "Prosedur {$procedure->procedure_code} Approved Penyelia — menunggu persetujuan Penanggung Jawab";
         $this->assertContains($waiting, $titles($pj));
         $this->assertContains($waiting, $titles($this->lead));
         $this->assertNotContains($waiting, $titles($penyelia));
 
         // Disetujui Penanggungjawab: Penyelia, Ketua Tim, dan auditor pelaksana diberi tahu
         $this->actingAs($pj)->patch(route('audit-programs.status', $procedure), ['status' => 'Reviewed']);
-        $approved = "Prosedur {$procedure->procedure_code} disetujui Penanggungjawab";
+        $approved = "Prosedur {$procedure->procedure_code} Approved Penanggung Jawab";
         $this->assertContains($approved, $titles($penyelia));
         $this->assertContains($approved, $titles($this->auditor));
         $this->assertNotContains($approved, $titles($pj));
+    }
+
+    public function test_index_puts_users_audit_programs_first_and_ketua_tim_gets_buat_button(): void
+    {
+        $mine = $this->procedure();
+        // Audit Program lain (tahun lebih baru) dari SPT tanpa user ini
+        $outsiderSpt = Spt::create([
+            'nomor_surat' => 'CITILINK/JKTDZQG/ST-099/2027', 'perihal' => 'Audit Lain', 'tanggal_surat' => '2027-01-10', 'lokasi' => 'Tangerang',
+            'penanggungjawab_id' => User::factory()->create()->id, 'ketua_tim_id' => User::factory()->create()->id,
+            'menimbang' => '-', 'mengingat' => '-', 'memutuskan' => '-', 'status' => 'APPROVED',
+        ]);
+        $otherEngagement = AuditEngagement::create([
+            'title' => 'Audit Lain', 'department_id' => $this->engagement->department_id, 'spt_id' => $outsiderSpt->id,
+            'lead_auditor_id' => $outsiderSpt->ketua_tim_id, 'start_date' => '2027-01-16', 'end_date' => '2027-05-29', 'current_stage' => 'Audit Program',
+        ]);
+        $other = AuditProcedure::create(['audit_engagement_id' => $otherEngagement->id, 'area' => 'Budget', 'objective' => 'x', 'method' => 'Compliance Testing',
+            'sample_type' => 'Sample', 'sample_size' => 6, 'auditor_id' => $outsiderSpt->ketua_tim_id, 'status' => 'Not Started', 'procedure_code' => 'APR-2027-001', 'working_paper_code' => 'KKP-2027-001']);
+
+        // Ketua Tim: Audit Program SPT-nya paling atas (walau tahunnya lebih lama), dengan tombol Buat ke form isi AP
+        $rows = collect($this->actingAs($this->lead)->get(route('audit-programs.index'))->assertOk()->assertSee('Audit Program Saya')->viewData('rows'));
+        $this->assertSame([$mine->id], $rows->pluck('id')->all()); // SPT lain tidak tampil
+        $this->assertSame([true, ['Ketua Tim'], route('audit-programs.edit', $mine), 'Siap dimulai oleh Anda'], [$rows[0]['mine'], $rows[0]['roles'], $rows[0]['fill_url'], $rows[0]['action']]);
+        // Judul Audit = Perihal SPT; Sasaran Pemeriksaan hanya keterangan
+        $this->assertSame(['Finance Audit', 'Account Payable & Disbursement'], [$rows[0]['title'], $rows[0]['area']]);
+        $this->actingAs($this->lead)->get(route('audit-programs.show', $mine))->assertSee('Finance Audit')->assertSee('Sasaran: Account Payable &amp; Disbursement', false);
+        $this->actingAs($this->lead)->get(route('audit-programs.edit', $mine))->assertOk();
+
+        // Anggota Tim: tanpa tombol Buat; nama di luar SPT tidak melihat apa pun; Super Admin melihat semua (tahun terbaru dulu)
+        $rows = collect($this->actingAs($this->auditor)->get(route('audit-programs.index'))->viewData('rows'));
+        $this->assertSame([$mine->id, null], [$rows[0]['id'], $rows[0]['fill_url']]);
+        $this->assertSame([], collect($this->actingAs(User::factory()->create())->get(route('audit-programs.index'))->viewData('rows'))->all());
+        $this->assertSame([$other->id, $mine->id], collect($this->actingAs($this->superAdmin())->get(route('audit-programs.index'))->viewData('rows'))->pluck('id')->all());
+
+        // Setelah Approved Penanggung Jawab tombol Buat hilang
+        $mine->update(['status' => 'Reviewed']);
+        $this->assertNull(collect($this->actingAs($this->lead)->get(route('audit-programs.index'))->viewData('rows'))->firstWhere('id', $mine->id)['fill_url']);
+    }
+
+    public function test_rich_text_editor_fields_are_cleaned_and_rendered_on_the_document(): void
+    {
+        $form = $this->actingAs($this->lead)->get(route('audit-programs.create', ['engagement' => $this->engagement->id]))->assertOk();
+        $form->assertSee('data-ap-editor', false)->assertSee('vendor/tinymce/tinymce.min.js', false)->assertSee('data-ap-preview', false);
+
+        // Editor kosong ("<p></p>") tetap dianggap belum diisi
+        $this->actingAs($this->lead)->post(route('audit-programs.store'), $this->payload(['objective' => '<p>&nbsp;</p>']))
+            ->assertSessionHasErrors('objective');
+
+        $this->actingAs($this->lead)->post(route('audit-programs.store'), $this->payload([
+            'objective' => '<p style="margin-left: 1cm">Memastikan <strong>pembayaran</strong> sah.</p><script>alert(1)</script>',
+            'scope' => '<ol><li>Vendor lokal</li><li>Vendor asing</li></ol>',
+            'program_rows' => ['lanjutan' => ['items' => [['text' => '<p>Uji <em>sampel</em> pembayaran</p><table><tr><td>A</td><td>B</td></tr></table>', 'pelaksana' => ['Ketua Tim']]]]],
+        ]))->assertRedirect();
+
+        $procedure = AuditProcedure::first();
+        $this->assertStringNotContainsString('<script', $procedure->objective);
+        $this->assertStringContainsString('<strong>pembayaran</strong>', $procedure->objective);
+        $this->assertStringContainsString('margin-left', $procedure->objective);
+        // Kolom teks lama & panel review memakai teks polos
+        $this->assertSame('1. Uji sampel pembayaran'."\n".'A	B', trim($procedure->steps));
+        $this->assertSame('Memastikan pembayaran sah.', $procedure->sectionText('objective'));
+        $this->assertSame('Uji sampel pembayaranAB', $procedure->sectionText('lanjutan.0'));
+
+        $this->actingAs($this->lead)->get(route('audit-programs.show', $procedure))->assertOk()
+            ->assertSee('class="ap-text ap-rich" data-section="objective"', false)
+            ->assertSee('<strong>pembayaran</strong>', false)
+            ->assertSee('<li>Vendor asing</li>', false)
+            ->assertDontSee('alert(1)', false);
+
+        // Isian KKP yang diambil dari Audit Program: rich text ikut ke KKP, tampil di form KKP sebagai teks polos
+        $fields = WorkingPaper::programFields([$procedure]);
+        $this->assertStringContainsString('<strong>pembayaran</strong>', $fields['tujuan']);
+
+        // Ubah: isi lama tampil di editor, perubahan tersimpan
+        $this->actingAs($this->lead)->get(route('audit-programs.edit', $procedure))->assertOk()
+            ->assertSee('&lt;strong&gt;pembayaran&lt;/strong&gt;', false);
+    }
+
+    public function test_preview_renders_unsaved_form_values_as_the_da004ap_paper(): void
+    {
+        $payload = $this->payload([
+            'area' => 'Pengadaan Barang Pratinjau',
+            'objective' => '<p>Tujuan <strong>belum disimpan</strong></p>',
+            'program_rows' => ['pendahuluan' => ['items' => [['text' => '<p>Pelajari SOP</p>', 'pelaksana' => ['Anggota Tim'], 'waktu' => 'Feb week 3']]]],
+        ]);
+
+        $this->actingAs($this->lead)->post(route('audit-programs.preview'), $payload)->assertOk()
+            ->assertSee('data-ap-document', false)
+            ->assertSee('Pengadaan Barang Pratinjau')
+            ->assertSee('<strong>belum disimpan</strong>', false)
+            ->assertSee('Pelajari SOP')
+            ->assertSee('Feb week 3')
+            ->assertSee('KKP-2026-001');
+        $this->assertSame(0, AuditProcedure::count());
+
+        // Ubah: pratinjau memakai prosedur yang ada tanpa mengubahnya
+        $this->actingAs($this->lead)->post(route('audit-programs.store'), $this->payload())->assertRedirect();
+        $procedure = AuditProcedure::first();
+        $this->actingAs($this->lead)->post(route('audit-programs.preview'), ['procedure' => $procedure->id] + $payload)->assertOk()
+            ->assertSee('Pengadaan Barang Pratinjau')->assertSee($procedure->working_paper_code);
+        $this->assertSame('Account Payable & Disbursement', $procedure->fresh()->area);
+
+        // Bukan tim SPT: ditolak
+        $this->actingAs(User::factory()->create())->post(route('audit-programs.preview'), $payload)->assertForbidden();
+        $this->actingAs(User::factory()->create())->post(route('audit-programs.preview'), ['procedure' => $procedure->id] + $payload)->assertForbidden();
     }
 }

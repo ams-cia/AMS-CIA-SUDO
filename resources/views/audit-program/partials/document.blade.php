@@ -3,8 +3,10 @@
     kop "Satuan Pengawasan Intern" → AUDIT PROGRAM, judul pemeriksaan, Ref. SPT → identitas →
     tabel NO / URAIAN / PELAKSANA / WAKTU / KETERANGAN (I–V) → Disiapkan / Diperiksa / Disetujui.
     Baris III–V dirinci per butir: tiap butir punya Pelaksana, Waktu, dan Keterangan sendiri.
-    data-section = bagian yang dapat diblok & dikomentari saat reviu (AuditProcedure::commentableSections);
+    data-section = bagian yang dapat diblok & dikomentari saat tinjauan (AuditProcedure::commentableSections);
     isi elemen ber-data-section harus persis teksnya (tanpa spasi tambahan) agar posisi komentar cocok.
+    Dokumen dibagi per halaman A4 oleh resources/js/doc-paginate.js (review = cetak).
+    data-ap-row = bagian I–V (penunjuk letak pada ruang kerja review), data-ap-field = isian identitas.
     Parameter: $procedure (engagement.spt + relasinya dimuat).
 --}}
 @php
@@ -20,7 +22,8 @@
         (bool) $engagement?->start_date => $day($engagement->start_date).' s.d. '.($day($engagement->end_date) ?? '-'),
         default => '-',
     };
-    $text = fn (string $key) => e((string) $procedure->sectionText($key));
+    // Isian rich text (HTML bersih) atau teks polos lama; textContent = AuditProcedure::sectionText() (posisi komentar)
+    $text = fn (string $key) => $procedure->sectionHtml($key);
     // Pelaksana: peran yang dicentang (bawaan Penyelia, Ketua Tim, Anggota Tim), satu peran satu baris
     $executors = function (array $list) {
         $list = $list ?: AuditProcedure::DEFAULT_EXECUTORS;
@@ -45,44 +48,18 @@
 @endphp
 
 @once
-    <style>
-        .ap-paper { width: 297mm; min-height: 210mm; box-sizing: border-box; padding: 12mm 22mm 14mm 24mm; background: #fff; color: #000; font-family: Aptos, Calibri, Carlito, 'Segoe UI', Arial, sans-serif; font-size: 11pt; line-height: 1.3; }
-        .ap-paper * { font-family: inherit; }
-        .ap-logo { text-align: right; height: 22mm; }
-        .ap-logo img { width: 52mm; height: auto; display: inline-block; }
-        .ap-logo div { margin-top: -1.5mm; font-size: 8pt; font-weight: 700; font-style: italic; }
-        .ap-title { font-size: 20pt; font-weight: 700; color: #375623; text-decoration: underline; line-height: 1.1; }
-        .ap-sub { font-style: italic; }
-        .ap-info { margin: 6mm 0 6mm; border-collapse: collapse; width: 100%; font-weight: 700; }
-        .ap-info td { padding: .3mm 0; vertical-align: top; }
-        .ap-info td.v { font-weight: 400; }
-        .ap-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-        /* Garis penutup tabel: <tfoot> berulang di dasar tiap halaman cetak sehingga tabel tidak terbuka saat terpotong halaman */
-        .ap-table tfoot td { border: 0; border-top: 1px solid #000; padding: 0; height: 0; }
-        .ap-table th { background: #92d050; border: 1px solid #000; padding: .6mm 1.5mm; font-weight: 700; text-align: center; }
-        /* Garis mendatar hanya di awal tiap bagian (I–V); butir di dalamnya tanpa garis pemisah */
-        .ap-table td { border-left: 1px solid #000; border-right: 1px solid #000; padding: .8mm 2mm; vertical-align: top; overflow-wrap: anywhere; }
-        .ap-table tr.ap-head td { border-top: 1px solid #000; }
-        .ap-table td.no { text-align: center; font-weight: 700; }
-        .ap-table td.c { text-align: center; }
-        .ap-row-title { font-weight: 700; }
-        .ap-name { white-space: nowrap; }
-        .ap-hint { font-style: italic; color: #6b7280; }
-        .ap-text { white-space: pre-line; }
-        .ap-item { display: flex; gap: 2mm; }
-        .ap-item > span { flex: 0 0 5mm; }
-        .ap-item > div { flex: 1 1 auto; min-width: 0; }
-        .ap-sign { margin: 14mm auto 0; width: 78%; border-collapse: collapse; table-layout: fixed; font-weight: 700; text-align: center; break-inside: avoid; }
-        .ap-sign td { border: 1px solid #000; padding: 1mm 2mm 1.5mm; vertical-align: top; }
-        .ap-sign .space { height: 26mm; }
-        @media print {
-            .ap-paper { box-shadow: none !important; padding-top: 8mm; padding-bottom: 0; min-height: 0; }
-            .ap-table tr { break-inside: avoid; }
-        }
-    </style>
+    @include('audit-program.partials.document-styles')
 @endonce
 
-<div class="ap-paper" data-ap-document>
+@php
+    // Format hasil menu Perubahan Format Surat (backend); null = format bawaan di bawah
+    $formatted = \App\Support\Formats\DocumentFormats::render(\App\Support\Formats\DocumentFormats::type('audit-program')->bind($procedure));
+@endphp
+@if ($formatted !== null)
+{!! $formatted !!}
+@else
+<div class="ap-doc" data-ap-document>
+<div class="ap-paper">
     <div class="ap-logo">
         <img src="{{ asset('images/logo-citilink.png') }}" alt="Citilink">
         <div>Satuan Pengawasan Intern</div>
@@ -90,55 +67,56 @@
 
     <div class="ap-title">AUDIT PROGRAM</div>
     <div class="ap-sub">{{ mb_strtoupper((string) ($engagement?->title ?? '-')) }}</div>
-    <div><strong>Ref. :</strong> <span class="ap-sub">{{ $spt?->nomor_surat ?? '-' }}</span></div>
+    <div data-ap-field="ref"><strong>Ref. :</strong> <span class="ap-sub">{{ $spt?->nomor_surat ?? '-' }}</span></div>
 
     <table class="ap-info">
         <colgroup><col style="width: 17%"><col style="width: 2%"><col style="width: 29%"><col style="width: 19%"><col style="width: 2%"><col style="width: 31%"></colgroup>
-        <tr><td>No. KKP</td><td>:</td><td class="v" colspan="4">{{ $procedure->working_paper_code }}</td></tr>
+        <tr><td>No. KKP</td><td>:</td><td class="v" colspan="4" data-ap-field="kkp">{{ $procedure->working_paper_code }}</td></tr>
         <tr>
-            <td>Obyek Pemeriksaan</td><td>:</td><td class="v">{{ $engagement?->department?->name ?? '-' }}</td>
-            <td>Sasaran Pemeriksaan</td><td>:</td><td class="v">{{ $procedure->area }}</td>
+            <td>Obyek Pemeriksaan</td><td>:</td><td class="v" data-ap-field="obyek">{{ $engagement?->department?->name ?? '-' }}</td>
+            <td>Sasaran Pemeriksaan</td><td>:</td><td class="v" data-ap-field="sasaran">{{ $procedure->area }}</td>
         </tr>
         <tr>
-            <td>Periode Pemeriksaan</td><td>:</td><td class="v">{{ $procedure->audit_period ?: '-' }}</td>
-            <td>Tanggal Pelaksanaan</td><td>:</td><td class="v">{{ $pelaksanaan }}</td>
+            <td>Periode Pemeriksaan</td><td>:</td><td class="v" data-ap-field="periode">{{ $procedure->audit_period ?: '-' }}</td>
+            <td>Tanggal Pelaksanaan</td><td>:</td><td class="v" data-ap-field="pelaksanaan">{{ $pelaksanaan }}</td>
         </tr>
     </table>
 
     <table class="ap-table">
-        <colgroup><col style="width: 4.5%"><col style="width: 41.5%"><col style="width: 17%"><col style="width: 16%"><col style="width: 21%"></colgroup>
+        <colgroup><col style="width: 4.5%"><col style="width: 41.5%"><col style="width: 15%"><col style="width: 21%"><col style="width: 18%"></colgroup>
         <thead>
             <tr><th>NO</th><th>URAIAN</th><th>PELAKSANA</th><th>WAKTU</th><th>KETERANGAN</th></tr>
         </thead>
-        <tfoot><tr><td colspan="5"></td></tr></tfoot>
         <tbody>
             {{-- I & II --}}
             @foreach ($singles as [$no, $key, $title, $hint, $field])
-                <tr class="ap-head">
+                <tr class="ap-head" data-ap-row="{{ $key }}">
                     <td class="no">{{ $no }}</td>
                     <td>
                         <div class="ap-row-title">{{ $title }}</div>
                         @if (filled($procedure->{$field}))
-                            <div class="ap-text" data-section="{{ $field }}">{!! $text($field) !!}</div>
+                            <div class="{{ $procedure->sectionClass($field) }}" data-section="{{ $field }}">{!! $text($field) !!}</div>
                         @else
                             <div class="ap-hint">({{ $hint }})</div>
                         @endif
                     </td>
-                    <td class="c">{!! $executors($procedure->rowExecutors($key)) !!}</td>
-                    <td class="c">{{ $procedure->row($key, 'waktu') }}</td>
-                    <td>{{ $procedure->row($key, 'keterangan') }}</td>
+                    {{-- I & II tanpa Pelaksana & Waktu (AuditProcedure::ROWS_WITHOUT_EXECUTOR) --}}
+                    <td class="c"></td>
+                    <td class="c"></td>
+                    <td class="ap-ket">{{ $procedure->row($key, 'keterangan') }}</td>
                 </tr>
             @endforeach
 
             {{-- III & IV: tiap butir langkah kerja pada barisnya sendiri --}}
             @foreach ($stepRows as [$no, $key, $title, $hint, $intro])
                 @php $items = $procedure->stepItems($key); @endphp
-                <tr class="ap-head">
+                {{-- ap-rowhead: judul bagian tanpa isi, tidak ditinggal sendirian di bawah halaman --}}
+                <tr class="ap-head{{ $items !== [] && ! ($intro && filled($procedure->{$intro})) ? ' ap-rowhead' : '' }}" data-ap-row="{{ $key }}">
                     <td class="no">{{ $no }}</td>
                     <td>
                         <div class="ap-row-title">{{ $title }}</div>
                         @if ($intro && filled($procedure->{$intro}))
-                            <div class="ap-text" data-section="{{ $intro }}">{!! $text($intro) !!}</div>
+                            <div class="{{ $procedure->sectionClass($intro) }}" data-section="{{ $intro }}">{!! $text($intro) !!}</div>
                         @elseif ($items === [])
                             <div class="ap-hint">({{ $hint }})</div>
                         @endif
@@ -148,31 +126,31 @@
                     <td></td>
                 </tr>
                 @foreach ($items as $index => $item)
-                    <tr data-ap-item="{{ $key }}.{{ $index }}">
+                    <tr data-ap-item="{{ $key }}.{{ $index }}" data-ap-row="{{ $key }}">
                         <td></td>
                         <td>
-                            <div class="ap-item"><span>{{ $index + 1 }}.</span><div class="ap-text" data-section="{{ $key }}.{{ $index }}">{!! $text("{$key}.{$index}") !!}</div></div>
+                            <div class="ap-item"><span>{{ $index + 1 }}.</span><div class="{{ $procedure->sectionClass("{$key}.{$index}") }}" data-section="{{ $key }}.{{ $index }}">{!! $text("{$key}.{$index}") !!}</div></div>
                         </td>
                         <td class="c">{!! $executors($item['pelaksana']) !!}</td>
                         <td class="c">{{ $item['waktu'] }}</td>
-                        <td>{{ $item['keterangan'] }}</td>
+                        <td class="ap-ket">{{ $item['keterangan'] }}</td>
                     </tr>
                 @endforeach
             @endforeach
 
             {{-- V: tujuh butir tetap --}}
-            <tr class="ap-head">
+            <tr class="ap-head ap-rowhead" data-ap-row="penyelesaian">
                 <td class="no">V</td>
                 <td><div class="ap-row-title">PENYELESAIAN PEMERIKSAAN</div></td>
                 <td></td><td></td><td></td>
             </tr>
             @foreach ($procedure->completionItems() as $index => $item)
-                <tr data-ap-item="penyelesaian.{{ $index }}">
+                <tr data-ap-item="penyelesaian.{{ $index }}" data-ap-row="penyelesaian">
                     <td></td>
                     <td><div class="ap-item"><span>{{ $index + 1 }}.</span><div>{{ $item['text'] }}</div></div></td>
                     <td class="c">{!! $executors($item['pelaksana']) !!}</td>
                     <td class="c">{{ $item['waktu'] }}</td>
-                    <td>{{ $item['keterangan'] }}</td>
+                    <td class="ap-ket">{{ $item['keterangan'] }}</td>
                 </tr>
             @endforeach
         </tbody>
@@ -181,7 +159,7 @@
     <table class="ap-sign">
         <tr>
             @foreach ($signers as [$label, $name, $role, $date])
-                <td>
+                <td data-ap-sign="{{ $loop->iteration }}">
                     <div>{{ $label }}</div>
                     <div class="space"></div>
                     <div>({{ $name ?: '..............................' }})</div>
@@ -192,3 +170,5 @@
         </tr>
     </table>
 </div>
+</div>
+@endif

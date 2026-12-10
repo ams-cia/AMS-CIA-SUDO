@@ -124,23 +124,27 @@ class AuditPlanTest extends TestCase
 
         // Tab status membawa search & divisi yang aktif
         $this->actingAs($this->user)->get(route('audit-plans.index', ['search' => 'audit', 'division' => $this->finance->id]))
-            ->assertSee(e(route('audit-plans.index', ['search' => 'audit', 'division' => $this->finance->id, 'year' => 2026, 'status' => 'Completed'])), false);
+            ->assertSee(e(route('audit-plans.index', ['search' => 'audit', 'division' => $this->finance->id, 'year' => 'all', 'status' => 'Completed'])), false);
     }
 
-    public function test_year_filter_defaults_to_latest_year(): void
+    public function test_year_filter_defaults_to_all_years_latest_first(): void
     {
         $this->plan(['title' => 'Audit 2017', 'nomor_pkpt' => 'AA-2017-001', 'fiscal_year' => 2017, 'status' => 'Completed']);
         $this->plan(['title' => 'Audit 2023 A', 'nomor_pkpt' => 'AA-2023-001', 'fiscal_year' => 2023]);
         $this->plan(['title' => 'Audit 2023 B', 'nomor_pkpt' => 'AA-2023-002', 'fiscal_year' => 2023, 'status' => 'In Progress']);
         $latest = $this->plan(['title' => 'Audit 2025', 'nomor_pkpt' => 'AA-2025-001', 'fiscal_year' => 2025]);
 
-        // Dibuka pertama kali: tahun terbaru, bukan yang terlama
-        $response = $this->actingAs($this->user)->get(route('audit-plans.index'))->assertOk()->assertViewHas('year', 2025);
-        $this->assertSame(['Audit 2025'], $response->viewData('auditPlans')->pluck('title')->all());
-        $this->assertSame([1, 0, 0, 1], array_map(fn ($key) => $response->viewData($key), ['totalPlans', 'inProgressCount', 'completedCount', 'plannedCount']));
+        // Dibuka pertama kali: Semua Tahun, tahun terbaru di atas, halaman 1
+        $response = $this->actingAs($this->user)->get(route('audit-plans.index'))->assertOk()->assertViewHas('year', null);
+        $this->assertSame(['Audit 2025', 'Audit 2023 A', 'Audit 2023 B', 'Audit 2017'], $response->viewData('auditPlans')->pluck('title')->all());
+        $this->assertSame(1, $response->viewData('auditPlans')->currentPage());
+        $this->assertSame([4, 1, 1, 2], array_map(fn ($key) => $response->viewData($key), ['totalPlans', 'inProgressCount', 'completedCount', 'plannedCount']));
         $response->assertSee('aria-label="Filter Tahun"', false)
             ->assertSeeInOrder(['>Semua Tahun</option>', 'Tahun 2025', 'Tahun 2023', 'Tahun 2017'], false)
-            ->assertSee('<option value="2025" selected>Tahun 2025</option>', false);
+            ->assertSee('<option value="all" selected>Semua Tahun</option>', false);
+
+        // Pilih tahun terbaru secara eksplisit
+        $this->assertSame(['Audit 2025'], $this->titles(['year' => 2025]));
 
         // Filter per tahun; kartu ringkasan ikut tahun yang dipilih
         $year2023 = $this->actingAs($this->user)->get(route('audit-plans.index', ['year' => 2023]))->assertOk();
@@ -154,9 +158,9 @@ class AuditPlanTest extends TestCase
         $this->assertSame(['Audit 2025', 'Audit 2023 A', 'Audit 2023 B', 'Audit 2017'], $this->titles(['year' => 'all']));
         $this->assertSame(4, $this->actingAs($this->user)->get(route('audit-plans.index', ['year' => 'all']))->viewData('totalPlans'));
 
-        // Tahun tanpa data / tidak valid kembali ke tahun terbaru
-        $this->assertSame(['Audit 2025'], $this->titles(['year' => 2019]));
-        $this->assertSame(['Audit 2025'], $this->titles(['year' => 'abc']));
+        // Tahun tanpa data / tidak valid kembali ke Semua Tahun
+        $this->assertSame(['Audit 2025', 'Audit 2023 A', 'Audit 2023 B', 'Audit 2017'], $this->titles(['year' => 2019]));
+        $this->assertSame(['Audit 2025', 'Audit 2023 A', 'Audit 2023 B', 'Audit 2017'], $this->titles(['year' => 'abc']));
 
         // Tautan langsung ke Annual Audit tahun lama membuka daftar tahun tersebut
         $old = AuditPlan::where('nomor_pkpt', 'AA-2017-001')->firstOrFail();
@@ -475,10 +479,10 @@ class AuditPlanTest extends TestCase
             ->assertJsonPath('plan.urls.engagement', route('audit-engagements.show', $engagement))
             ->assertJsonPath('plan.engagements.0.code', 'AE-2026-001');
 
-        // Engagement ditutup tidak membuat progress 100%: Completed hanya bila penilaian tahapan 100%
+        // Progres mengikuti engagement: engagement ditutup = Annual Audit Completed (skor manual tidak berubah)
         $engagement->update(['current_stage' => 'Closed']);
-        $this->assertSame(['In Progress', 0], [$plan->fresh()->status, $plan->fresh()->overall_progress]);
-        $this->assertNull($plan->fresh()->actual_end_date);
+        $this->assertSame(['Completed', 0], [$plan->fresh()->status, $plan->fresh()->overall_progress]);
+        $this->assertNotNull($plan->fresh()->actual_end_date);
 
         // Rencana yang dibatalkan tidak diubah statusnya
         $plan->update(['status' => 'Cancelled']);
@@ -609,10 +613,10 @@ class AuditPlanTest extends TestCase
         $plan = AuditPlan::firstOrFail();
         $this->assertSame([2023, 'AA-2023-001'], [$plan->fiscal_year, $plan->nomor_pkpt]);
 
-        // Kolom Tahun di tabel dan di panel detail
+        // Tahun tampil di bawah Audit ID (FY) pada tabel dan di panel detail
         $this->actingAs($admin)->get(route('audit-plans.index'))->assertOk()
-            ->assertSeeInOrder(['<th class="py-3 px-4">Audit ID</th>', '<th class="py-3 px-4">Tahun</th>', '<th class="py-3 px-4">Program Kerja Audit</th>'], false)
-            ->assertSeeInOrder(['AA-2023-001', '2023', 'Evaluasi Loyalty Program']);
+            ->assertSeeInOrder(['<th class="py-3 px-4">Audit ID</th>', '<th class="py-3 px-4">Program Kerja Audit</th>'], false)
+            ->assertSeeInOrder(['AA-2023-001', 'FY 2023', 'Evaluasi Loyalty Program']);
         $this->actingAs($admin)->getJson(route('audit-plans.show', $plan))->assertJsonPath('plan.fiscal_year', 2023);
 
         // Mengganti tahun lewat Edit memberi Audit ID baru pada tahun tersebut; tanpa perubahan tahun, Audit ID tetap
@@ -739,6 +743,18 @@ class AuditPlanTest extends TestCase
         foreach ([$admin, $rudi, $ilham, $this->user] as $other) {
             $this->actingAs($other)->get(route('spt.create', ['audit_plan' => $plan->id]))->assertForbidden();
         }
+
+        // Penyelia dikosongkan (Belum ditetapkan) oleh Administrator: Penanggungjawab (Ilham) diminta memilih Penyelia
+        $this->actingAs($admin)->get(route('audit-plans.index'))->assertSee('data-penyelia-empty', false)->assertSee('!bg-orange-200', false)
+            ->assertSee('Penanggungjawab diberi notifikasi untuk memilih Penyelia');
+        $before = $ilham->notifications()->count();
+        $this->actingAs($admin)->putJson(route('audit-plans.update', $plan), ['penyelia_id' => null, 'penanggungjawab_id' => $ilham->id] + $payload)
+            ->assertOk()->assertJsonPath('plan.penyelia_id', null);
+        $this->assertSame($before + 1, $ilham->notifications()->count());
+        $this->assertSame(1, $ilham->notifications()->get()->where('data.title', 'Pilih Penyelia Annual Audit')->count());
+        // Disimpan lagi tanpa perubahan Penyelia / Penanggungjawab: tidak ada notifikasi berulang
+        $this->actingAs($admin)->putJson(route('audit-plans.update', $plan), ['penyelia_id' => null, 'penanggungjawab_id' => $ilham->id] + $payload)->assertOk();
+        $this->assertSame($before + 1, $ilham->notifications()->count());
     }
 
     public function test_list_progress_matches_audit_engagement_progress(): void
@@ -761,5 +777,144 @@ class AuditPlanTest extends TestCase
         // Penilaian tahapan yang lebih tinggi tetap dipakai
         $plan->applyAssessment(['spt' => 100, 'audit_program' => 100]);
         $this->assertSame([30, 30], [$plan->fresh()->overall_progress, $plan->fresh()->display_progress]);
+    }
+
+    public function test_charter_view_shows_timeline_from_annual_audit_data(): void
+    {
+        $this->travelTo('2026-04-01 09:00:00');
+        $ketua = User::factory()->create(['first_name' => 'Puti', 'last_name' => 'Umminah']);
+        $anggota = User::factory()->create(['first_name' => 'Lidya', 'last_name' => 'Dewintha']);
+
+        $overdue = $this->plan(['title' => 'Audit Terlambat', 'start_date' => '2026-01-01', 'end_date' => '2026-03-22', 'status' => 'In Progress']);
+        $trending = $this->plan(['title' => 'Audit Lambat', 'start_date' => '2026-03-02', 'end_date' => '2026-05-01', 'status' => 'In Progress', 'overall_progress' => 25, 'division_id' => $this->it->id]);
+        $onTrack = $this->plan(['title' => 'Audit Lancar', 'start_date' => '2026-03-02', 'end_date' => '2026-05-01', 'status' => 'In Progress', 'overall_progress' => 60]);
+        $tooEarly = $this->plan(['title' => 'Audit Baru Mulai', 'start_date' => '2026-03-30', 'end_date' => '2026-05-01', 'status' => 'In Progress', 'overall_progress' => 1]);
+        $done = $this->plan(['title' => 'Audit Selesai', 'start_date' => '2026-01-01', 'end_date' => '2026-02-01', 'actual_end_date' => '2026-02-06', 'status' => 'Completed', 'overall_progress' => 100]);
+        $fromSpt = $this->plan(['title' => 'Audit Jadwal SPT', 'start_date' => null, 'end_date' => null]);
+        $unscheduled = $this->plan(['title' => 'Audit Tanpa Jadwal', 'start_date' => null, 'end_date' => null]);
+        $this->plan(['title' => 'Audit Tahun Lalu', 'fiscal_year' => 2025, 'start_date' => '2025-01-01', 'end_date' => '2025-02-01']);
+        $spt = Spt::create([
+            'nomor_surat' => 'CITILINK/JKTDZQG/ST-777/2026', 'perihal' => 'Uji', 'tanggal_surat' => '2026-04-01', 'lokasi' => 'Tangerang',
+            'tanggal_mulai' => '2026-05-04', 'tanggal_selesai' => '2026-06-30', 'audit_plan_id' => $fromSpt->id, 'department_id' => $this->finance->id,
+            'penanggungjawab_id' => $this->dian->id, 'ketua_tim_id' => $ketua->id, 'menimbang' => '-', 'mengingat' => '-', 'memutuskan' => '-', 'status' => 'APPROVED',
+        ]);
+        $spt->anggotaTim()->sync([$anggota->id]);
+
+        // Tanpa pilihan tahun: tahun terbaru; halaman dapat dibuka user biasa
+        $response = $this->actingAs($this->user)->get(route('audit-plans.charter'))->assertOk()
+            ->assertSee('data-plan-charter', false)->assertSee('Tampilan Tabel')->assertDontSee('New Annual Audit');
+        $this->assertSame(2026, $response->viewData('year'));
+        $timeline = $response->viewData('timeline');
+        $rows = collect($timeline['rows'])->keyBy('id');
+        $this->assertCount(7, $rows);
+
+        $this->assertSame(['overdue', 10, '2026-04-01'], [$rows[$overdue->id]['state'], $rows[$overdue->id]['late'], $rows[$overdue->id]['late_until']]);
+        // Berjalan 30 hari baru 25% → perkiraan 120 hari sejak 2 Maret = 30 Juni, 60 hari setelah 1 Mei
+        $this->assertSame(['trending', 60, '2026-06-30'], [$rows[$trending->id]['state'], $rows[$trending->id]['late'], $rows[$trending->id]['late_until']]);
+        $this->assertSame(['on_track', 'on_track'], [$rows[$onTrack->id]['state'], $rows[$tooEarly->id]['state']]);
+        $this->assertSame(['done_late', 5], [$rows[$done->id]['state'], $rows[$done->id]['late']]);
+        $this->assertSame(['spt', '2026-05-04', '2026-06-30'], [$rows[$fromSpt->id]['source'], $rows[$fromSpt->id]['start'], $rows[$fromSpt->id]['end']]);
+        $this->assertSame(['SPT', 'CITILINK/JKTDZQG/ST-777/2026'], [$rows[$fromSpt->id]['children'][0]['kind'], $rows[$fromSpt->id]['children'][0]['label']]);
+        $this->assertSame(['unscheduled', null], [$rows[$unscheduled->id]['state'], $rows[$unscheduled->id]['start']]);
+
+        // Panel Tim (dari SPT) & Group Divisi
+        $team = collect($timeline['team'])->keyBy('id');
+        $this->assertSame(['1 Penanggung Jawab', '1 Ketua Tim', '1 Anggota Tim'], [$team[$this->dian->id]['roles'], $team[$ketua->id]['roles'], $team[$anggota->id]['roles']]);
+        $this->assertSame([6, 1], [$team[$this->user->id]['count'], $team[$this->user->id]['overdue']]); // Ketua Tim rencana sebelum SPT dibuat
+        $areas = collect($timeline['areas'])->keyBy('id');
+        $this->assertSame([6, 1, 1, 0], [$areas[$this->finance->id]['count'], $areas[$this->finance->id]['overdue'], $areas[$this->it->id]['count'], $areas[$this->it->id]['overdue']]);
+
+        // Tahun tertentu & Semua Tahun
+        $this->assertCount(1, $this->actingAs($this->user)->get(route('audit-plans.charter', ['year' => 2025]))->viewData('timeline')['rows']);
+        $this->assertCount(8, $this->actingAs($this->user)->get(route('audit-plans.charter', ['year' => 'all']))->viewData('timeline')['rows']);
+
+        // Tombol di daftar: kiri "New Annual Audit", dan tetap tampil untuk user biasa
+        $this->actingAs($this->user)->get(route('audit-plans.index'))->assertSee(route('audit-plans.charter'))->assertSee('Progress Audit')->assertDontSee('Tampilan Charter');
+        $this->actingAs($this->admin())->get(route('audit-plans.index'))->assertSeeInOrder(['Progress Audit', 'New Annual Audit']);
+        $this->actingAs($this->user)->get(route('audit-plans.index', ['year' => 2025]))->assertSee(route('audit-plans.charter', ['year' => 2025]));
+        auth()->logout();
+        $this->get(route('audit-plans.charter'))->assertRedirect(route('login'));
+    }
+
+    public function test_charter_view_does_not_query_per_row(): void
+    {
+        $count = function () {
+            \Illuminate\Support\Facades\DB::flushQueryLog();
+            \Illuminate\Support\Facades\DB::enableQueryLog();
+            \App\Support\AuditPlanTimeline::build(AuditPlan::with(\App\Support\AuditPlanTimeline::relations())->get(), $this->user);
+
+            return count(\Illuminate\Support\Facades\DB::getQueryLog());
+        };
+        $this->plan();
+        $this->user->isSuperAdmin(); // peran user dimuat sekali, di luar hitungan
+        $one = $count();
+        foreach (range(1, 8) as $i) {
+            $this->plan();
+        }
+        $this->assertSame($one, $count());
+    }
+
+    public function test_progress_audit_shows_kkp_dts_and_laporan_progress(): void
+    {
+        $this->travelTo('2026-04-01 09:00:00');
+        $plan = $this->plan();
+        $empty = $this->plan();
+        $spt = Spt::create([
+            'nomor_surat' => 'CITILINK/JKTDZQG/ST-888/2026', 'perihal' => 'Uji', 'tanggal_surat' => '2026-01-10', 'lokasi' => 'Tangerang',
+            'tanggal_mulai' => '2026-01-15', 'tanggal_selesai' => '2026-03-31', 'audit_plan_id' => $plan->id, 'department_id' => $this->finance->id,
+            'penanggungjawab_id' => $this->dian->id, 'ketua_tim_id' => $this->user->id, 'menimbang' => '-', 'mengingat' => '-', 'memutuskan' => '-', 'status' => 'APPROVED',
+        ]);
+        $engagement = AuditEngagement::create([
+            'audit_plan_id' => $plan->id, 'spt_id' => $spt->id, 'title' => 'Uji', 'department_id' => $this->finance->id, 'lead_auditor_id' => $this->user->id,
+            'start_date' => '2026-01-15', 'end_date' => '2026-03-31', 'current_stage' => 'KKP',
+        ]);
+        $outsider = User::factory()->create();
+        $rows = function (User $user, ?AuditPlan $of = null) use ($plan) {
+            $timeline = $this->actingAs($user)->get(route('audit-plans.charter'))->assertOk()->viewData('timeline');
+
+            return collect(collect($timeline['rows'])->firstWhere('id', ($of ?? $plan)->id)['children'])->keyBy('type');
+        };
+
+        // Belum ada dokumen: kelima baris tetap tampil
+        $this->assertSame(['spt', 'engagement', 'kkp', 'dts', 'lhp'], $rows($this->user)->keys()->all());
+        $this->assertSame(array_fill(0, 5, [null, 'Belum dibuat', null]), $rows($this->user, $empty)->map(fn ($row) => [$row['progress'], $row['note'], $row['start']])->values()->all());
+
+        // KKP: 1 disetujui + 1 diajukan = 75%; DTS: 1 sudah disetujui Ketua Tim + 1 Draft = 25%
+        $first = $this->kkpFinding($engagement, ['title' => 'Judul Rahasia Satu', 'dts_stage' => 'DTS']);
+        $second = $this->kkpFinding($engagement, ['title' => 'Judul Rahasia Dua'], 'submitted');
+        $paper = \App\Models\WorkingPaper::where('audit_engagement_id', $engagement->id)->first();
+        $paper->forceFill(['status' => 'In Review', 'created_at' => '2026-03-02 08:00:00'])->saveQuietly();
+        $lhp = \App\Models\Lhp::create(['nomor_lhp' => 'LHP-RAHASIA', 'tanggal_lhp' => '2026-04-01', 'spt_id' => $spt->id, 'judul_lhp' => 'Laporan', 'status' => 'PENDING_APPROVAL', 'created_by' => $this->dian->id]);
+
+        $named = $rows($this->user);
+        $this->assertSame([75, 25, 33], [$named['kkp']['progress'], $named['dts']['progress'], $named['lhp']['progress']]);
+        $this->assertSame([$paper->wp_code, '1 dari 2 Judul KKP disetujui Ketua Tim', '2026-03-02', '2026-04-01', true, route('working-papers.show', $paper)],
+            [$named['kkp']['label'], $named['kkp']['note'], $named['kkp']['start'], $named['kkp']['end'], $named['kkp']['ongoing'], $named['kkp']['url']]);
+        $this->assertSame(['0 dari 2 temuan disetujui Penyelia', route('findings.show', $first)], [$named['dts']['note'], $named['dts']['url']]);
+        $this->assertSame(['LHP-RAHASIA', 'Menunggu persetujuan Penanggungjawab'], [$named['lhp']['label'], $named['lhp']['note']]);
+
+        // Di luar SPT (termasuk Administrator): hanya persentase, tanpa nomor, rincian, dan tautan dokumen
+        foreach ([$outsider, $this->admin()] as $user) {
+            $public = $rows($user);
+            $this->assertSame([75, 25, 33], [$public['kkp']['progress'], $public['dts']['progress'], $public['lhp']['progress']]);
+            foreach (['kkp', 'dts', 'lhp'] as $kind) {
+                $this->assertSame([null, 'Sedang berjalan', null], [$public[$kind]['label'], $public[$kind]['note'], $public[$kind]['url']]);
+            }
+            $this->get(route('audit-plans.charter'))->assertDontSee('LHP-RAHASIA')->assertDontSee('Judul Rahasia')->assertDontSee($paper->wp_code);
+        }
+
+        // Selesai: batang berhenti pada tanggal selesai; temuan yang ditolak Penyelia sudah selesai diputuskan
+        $paper->forceFill(['status' => 'Reviewed', 'reviewed_at' => '2026-03-10 10:00:00'])->saveQuietly();
+        $paper->sections()->update(['review_status' => 'approved']);
+        $first->forceFill(['dts_stage' => 'Persetujuan', 'penyelia_approved_at' => '2026-03-20 10:00:00', 'created_at' => '2026-03-11 10:00:00'])->saveQuietly();
+        $second->forceFill(['dts_stage' => 'Ditolak', 'penyelia_rejected_at' => '2026-03-22 10:00:00'])->saveQuietly();
+        $lhp->forceFill(['status' => 'APPROVED'])->saveQuietly();
+        $done = $rows($this->user);
+        $this->assertSame([100, '2026-03-10', false], [$done['kkp']['progress'], $done['kkp']['end'], $done['kkp']['ongoing']]);
+        $this->assertSame([100, '2026-03-11', '2026-03-22', '1 dari 2 temuan disetujui Penyelia, 1 ditolak'], [$done['dts']['progress'], $done['dts']['start'], $done['dts']['end'], $done['dts']['note']]);
+        $this->assertSame(67, $done['lhp']['progress']);
+        $lhp->forceFill(['signed_file_path' => 'x.pdf', 'signed_uploaded_at' => '2026-04-01 08:00:00'])->saveQuietly();
+        $this->assertSame([100, 'Completed'], [$rows($this->user)['lhp']['progress'], $rows($this->user)['lhp']['note']]);
+        $this->assertSame('Selesai', $rows($outsider)['dts']['note']);
     }
 }

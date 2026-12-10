@@ -1,130 +1,161 @@
 {{--
-    Daftar Temuan Sementara (DTS) — meniru template resmi DA-006DTS:
-    A4 landscape (297 × 210 mm), margin kiri-kanan 10 mm (simetris), header 5,1 mm, footer 7,6 mm.
-    Header (berulang tiap halaman): logo kanan + "Satuan Pengawasan Intern", judul DAFTAR TEMUAN SEMENTARA,
-    (JUDUL PEMERIKSAAN), Ref. : (SURAT TUGAS), lalu kepala tabel NO | T E M U A N | KOMENTAR PEJABAT | TARGET WAKTU
-    (Tahoma 9 pt, garis 1,5 pt) + baris penomoran 1–4 (Tahoma 6 pt).
-    Isi tabel (garis 0,5 pt) kolom proporsional 12,7 / 162,1 / 87,0 / 25,5; footer "PT. CITILINK - Page x of y" (Comic Sans MS 8 pt).
+    Daftar Temuan Sementara (DTS) — template revisi (DTS_Template_Revisi), A4 landscape:
+    kop (judul DTS, judul pemeriksaan, Ref. surat tugas, logo), I. Informasi Penugasan, II. Daftar Temuan
+    (satu blok per temuan: TEMUAN NO. n + Kode Temuan, Judul, Klasifikasi | Risk Rating, Potensi Exposure | Unit/PIC,
+    Kondisi, Kriteria, Sebab, Akibat, Rekomendasi, Tanggapan Auditee, Rencana Tindak Lanjut),
+    lalu tanda tangan Ketua Tim, Penyelia, dan Perwakilan Auditee.
+    Di layar & cetak dibagi menjadi halaman A4 lanskap oleh resources/js/doc-paginate.js; footer tiap halaman
+    "PT. CITILINK INDONESIA — Satuan Pengawasan Intern | Halaman x dari y" (data-footer) ikut dibuat di sana.
 
-    $documentFindings : temuan dalam satu DTS (urut kolom NO)
-    $engagement       : engagement (judul pemeriksaan & ref. surat tugas)
-    $highlightId      : (opsional) temuan yang disorot pada tampilan layar
+    $documentFindings : temuan dalam satu DTS (urut nomor temuan)
+    $engagement       : engagement (judul pemeriksaan, surat tugas, tim)
+    $actions          : (opsional) true = tampilkan tombol Penyelia di bar tiap temuan (halaman DTS, tidak ikut tercetak)
+    Temuan yang KKP-nya belum disetujui Ketua Tim disorot kuning di layar (tidak ikut tercetak).
 --}}
+@use('App\Models\Finding')
 @php
-    $highlightId = $highlightId ?? null;
+    $actions = $actions ?? false;
+    $findingNumbers = $findingNumbers ?? [];
+    $viewer = auth()->user();
     $spt = $engagement?->spt;
-    $dots = '............................................................';
-    $sections = ['kondisi' => 'Uraian KONDISI', 'kriteria' => 'Uraian KRITERIA', 'sebab' => 'Uraian SEBAB', 'akibat' => 'Uraian AKIBAT', 'rekomendasi' => 'REKOMENDASI'];
-
-    // Pembagian halaman: perkiraan jumlah baris (± 30 baris per halaman, seperti template: 2 temuan / halaman)
-    $lines = fn (?string $text, int $perLine) => max(1, collect(preg_split('/\R/', (string) $text))->sum(fn ($l) => max(1, (int) ceil(mb_strlen($l) / $perLine))));
-    $cost = function ($f) use ($lines, $sections) {
-        $temuan = $lines($f->title, 85) + 1 + collect($sections)->keys()->sum(fn ($k) => 1 + $lines($f->{$k}, 95)) + 3;
-        $komentar = 3 + $lines($f->tanggapan_auditee, 50) + 3;
-
-        return max($temuan, $komentar);
-    };
-    $pages = [];
-    $used = 0;
-    foreach ($documentFindings->values() as $index => $f) {
-        $c = $cost($f);
-        // ± 29 baris isi per halaman; 3 baris kosong penutup temuan terakhir boleh terpotong
-        if ($pages === [] || ($used + $c - 3 > 29 && $used > 0)) {
-            $pages[] = [];
-            $used = 0;
-        }
-        $pages[array_key_last($pages)][] = [$index + 1, $f];
-        $used += $c;
-    }
-    $pages = $pages ?: [[]];
+    $dots = '…………………………………………';
+    $date = fn ($value) => $value?->locale('id')->translatedFormat('d F Y');
+    $start = $spt?->tanggal_mulai ?? $engagement?->start_date;
+    $end = $spt?->tanggal_selesai ?? $engagement?->end_date;
+    $period = $start ? $date($start).' s.d. '.($date($end) ?? '-') : null;
+    $ketuaTim = $spt?->ketuaTim ?? $engagement?->lead;
+    $penyelia = $spt?->penyelia;
+    $members = $spt?->anggotaTim->pluck('name')->implode(', ');
+    $auditee = $engagement?->department?->name ?? $documentFindings->first()?->department?->name;
+    // Tanggal tanda tangan: terisi bila seluruh temuan sudah divalidasi Ketua Tim / disetujui Penyelia
+    $signedAt = fn (string $column) => $documentFindings->isNotEmpty() && $documentFindings->every(fn ($f) => $f->{$column})
+        ? $date($documentFindings->max($column)) : null;
+    $sections = [
+        'kondisi' => 'Kondisi',
+        'kriteria' => 'Kriteria (sebutkan referensi SOP / Kebijakan / Peraturan)',
+        'sebab' => 'Sebab',
+        'akibat' => 'Akibat',
+        'rekomendasi' => 'Rekomendasi',
+        'tanggapan_auditee' => 'Tanggapan Auditee (Substantif) saat Exit Meeting',
+    ];
 @endphp
 
 @once
-    <style>
-        .dts-page { position: relative; width: 297mm; min-height: 210mm; box-sizing: border-box; padding: 38mm 10mm 12.7mm; background: #fff; color: #000; display: flex; flex-direction: column; font-family: "News Gothic MT", Calibri, Carlito, "Segoe UI", Arial, sans-serif; font-size: 12pt; line-height: 1.17; text-align: left; }
-        .dts-page p { margin: 0; }
-        .dts-page + .dts-page { margin-top: 8mm; }
-        .dts-logo { position: absolute; top: 5.3mm; right: 10mm; width: 52.3mm; height: auto; }
-        .dts-unit { position: absolute; top: 17mm; right: 16.2mm; font-family: Calibri, Carlito, sans-serif; font-size: 9pt; font-weight: 700; font-style: italic; }
-        .dts-heading { position: absolute; top: 21.2mm; left: 10mm; right: 10mm; text-align: center; font-family: Calibri, Carlito, sans-serif; font-size: 11pt; line-height: 1.2; }
-        .dts-heading .dts-title { font-weight: 700; text-decoration: underline; }
-        /* Lebar kolom proporsional 12,7 : 162,1 : 87,0 : 25,5 agar tabel selalu pas di dalam margin kiri-kanan */
-        .dts-grid { display: grid; grid-template-columns: minmax(0, 12.7fr) minmax(0, 162.1fr) minmax(0, 87fr) minmax(0, 25.5fr); width: 100%; box-sizing: border-box; }
-        .dts-head { border: 1.5pt solid #000; font-family: Tahoma, Verdana, sans-serif; }
-        .dts-head > div { border-right: 1.5pt solid #000; box-sizing: border-box; text-align: center; }
-        .dts-head > div:nth-child(4n) { border-right: 0; }
-        .dts-head .dts-h1 { height: 7.1mm; display: flex; align-items: center; justify-content: center; font-size: 9pt; font-weight: 700; line-height: 1; border-bottom: 1.5pt solid #000; padding: 0 0.5mm; }
-        .dts-head .dts-h2 { font-size: 6pt; line-height: 1.1; }
-        .dts-body { flex: 1 1 auto; margin-top: 1.7mm; border: 0.5pt solid #000; grid-auto-rows: auto; }
-        .dts-body > div { border-right: 0.5pt solid #000; box-sizing: border-box; padding: 0 1.9mm; min-width: 0; overflow-wrap: anywhere; }
-        .dts-body > div:nth-child(4n) { border-right: 0; }
-        .dts-no { text-align: center; font-family: Calibri, Carlito, sans-serif; font-weight: 700; line-height: 1.5; }
-        .dts-temuan .dts-text, .dts-komentar .dts-text { text-align: justify; }
-        .dts-text { white-space: pre-line; }
-        .dts-target { font-family: Calibri, Carlito, sans-serif; font-size: 11pt; line-height: 1.5; text-align: left; }
-        .dts-blank { height: 1.17em; }
-        .dts-hl { background: #fef9c3; }
-        .dts-footer { position: absolute; right: 10mm; bottom: 4.6mm; font-family: "Comic Sans MS", "Comic Neue", cursive; font-size: 8pt; white-space: pre; }
-        @media print {
-            .dts-page { box-shadow: none !important; margin: 0 !important; break-after: page; }
-            .dts-page:last-child { break-after: auto; }
-            .dts-hl { background: transparent; }
-        }
-    </style>
+    @include('findings.partials.dts-document-styles')
 @endonce
 
-@foreach ($pages as $pageIndex => $pageFindings)
-    <div class="dts-page">
-        <img src="{{ asset('images/logo-citilink.png') }}" alt="Citilink" class="dts-logo">
-        <p class="dts-unit">Satuan Pengawasan Intern</p>
-        <div class="dts-heading">
-            <p class="dts-title">DAFTAR TEMUAN SEMENTARA</p>
-            <p><i>{{ $engagement?->title ?? '(JUDUL PEMERIKSAAN)' }}</i></p>
-            <p><b>Ref. : </b><i>{{ $spt?->nomor_surat ?? '(SURAT TUGAS)' }}</i></p>
+@php
+    // Format hasil menu Perubahan Format Surat (backend); null = format bawaan di bawah
+    $formatted = \App\Support\Formats\DocumentFormats::render(\App\Support\Formats\DocumentFormats::type('dts')->bind($documentFindings->values(), array_filter([
+        'engagement' => $engagement, 'findingNumbers' => $findingNumbers, 'actions' => $actions, 'emptyMessage' => $emptyMessage ?? null,
+    ], fn ($value) => $value !== null)));
+@endphp
+@if ($formatted !== null)
+{!! $formatted !!}
+@else
+<div class="dtsr-doc" data-dts-document data-footer="PT. CITILINK INDONESIA — Satuan Pengawasan Intern">
+<div class="dtsr">
+    <div class="dtsr-kop">
+        <div>
+            <p class="dtsr-title">DAFTAR TEMUAN SEMENTARA (DTS)</p>
+            <p class="dtsr-sub">{{ $engagement?->title ?? '(Judul Pemeriksaan)' }}</p>
+            <p><b>Ref.:</b> <i>{{ $spt?->nomor_surat ?? '(Nomor Surat Tugas)' }}</i></p>
         </div>
-
-        {{-- Kepala tabel (berulang di setiap halaman) --}}
-        <div class="dts-grid dts-head">
-            <div class="dts-h1">NO</div>
-            <div class="dts-h1">T E M U A N</div>
-            <div class="dts-h1">KOMENTAR PEJABAT</div>
-            <div class="dts-h1">TARGET WAKTU</div>
-            <div class="dts-h2">1</div>
-            <div class="dts-h2">2</div>
-            <div class="dts-h2">3</div>
-            <div class="dts-h2">4</div>
+        {{-- Logo seperti kertas KKP: logo Citilink + "Satuan Pengawasan Intern" di bawahnya --}}
+        <div class="dtsr-brand">
+            <img src="{{ asset('images/logo-citilink.png') }}" alt="Citilink" class="dtsr-logo">
+            <p class="dtsr-unit">Satuan Pengawasan Intern</p>
         </div>
-
-        {{-- Isi tabel --}}
-        <div class="dts-grid dts-body" style="grid-template-rows: repeat({{ count($pageFindings) }}, auto) 1fr">
-            @foreach ($pageFindings as [$number, $item])
-                @php $hl = $highlightId && (int) $highlightId === (int) $item->id ? ' dts-hl' : ''; @endphp
-                <div class="dts-no{{ $hl }}">{{ $number }}</div>
-                <div class="dts-temuan{{ $hl }}">
-                    <p><b><i>{{ $item->title ?: '(Judul Temuan)' }}</i></b></p>
-                    <p class="dts-blank"></p>
-                    @foreach ($sections as $field => $label)
-                        <p>{{ $label }}</p>
-                        <p class="dts-text">{{ $item->{$field} ?: $dots }}</p>
-                    @endforeach
-                    <p class="dts-blank"></p>
-                    <p class="dts-blank"></p>
-                    <p class="dts-blank"></p>
-                </div>
-                <div class="dts-komentar{{ $hl }}">
-                    <p class="dts-blank"></p>
-                    <p class="dts-blank"></p>
-                    <p>Uraian TANGGAPAN AUDITEE saat EXIT MEETING</p>
-                    <p class="dts-text">{{ $item->tanggapan_auditee ?: '....................................................' }}</p>
-                </div>
-                <div class="dts-target{{ $hl }}">
-                    <p class="dts-blank"></p>
-                    <p>{{ $item->target_selesai ? $item->target_selesai->locale('id')->translatedFormat('d F Y') : '(Kesepakatan Target Waktu Penyelesaian Rekomendasi saat Exit Meeting)' }}</p>
-                </div>
-            @endforeach
-            <div></div><div></div><div></div><div></div>
-        </div>
-
-        <p class="dts-footer">PT. CITILINK  - Page {{ $pageIndex + 1 }} of {{ count($pages) }}</p>
     </div>
-@endforeach
+
+    <p class="dtsr-h">I. INFORMASI PENUGASAN</p>
+    <table class="dtsr-info">
+        <tr>
+            <td class="l">No. Dokumen DTS</td><td class="v">{{ Finding::documentNumber($engagement) }}</td>
+            <td class="l">Unit / Divisi Auditee</td><td class="v">{{ $auditee ?: $dots }}</td>
+        </tr>
+        <tr>
+            <td class="l">No. Surat Tugas</td><td class="v">{{ $spt?->nomor_surat ?? $dots }}</td>
+            <td class="l">Periode Audit</td><td class="v">{{ $period ?? $dots }}</td>
+        </tr>
+        <tr>
+            <td class="l">Ketua Tim Audit</td><td class="v">{{ $ketuaTim?->name ?? $dots }}</td>
+            <td class="l">Anggota Tim Audit</td><td class="v">{{ $members ?: $dots }}</td>
+        </tr>
+    </table>
+
+    <p class="dtsr-h">II. DAFTAR TEMUAN</p>
+    <p class="dtsr-note">Keterangan Risk Rating: High = berdampak signifikan &amp; perlu tindakan segera · Medium = berdampak sedang · Low = berdampak minor. Sesuaikan dengan tabel risiko yang berlaku di Perusahaan.</p>
+
+    @forelse ($documentFindings->values() as $loopIndex => $item)
+        {{-- Nomor temuan mengikuti urutan dalam DTS (cetak sebagian tetap memakai nomor aslinya) --}}
+        @php $index = ($findingNumbers[$item->id] ?? $loopIndex + 1) - 1; @endphp
+        {{-- Disorot kuning di layar (tidak ikut tercetak): KKP atas temuan ini belum disetujui Ketua Tim --}}
+        @php $hl = ! $item->isKkpApproved(); @endphp
+        {{-- Temuan berikutnya selalu mulai di halaman baru (review & cetak) --}}
+        <table class="dtsr-finding{{ $loopIndex > 0 ? ' doc-break' : '' }}{{ $hl ? ' dtsr-hl' : '' }}" data-dts-finding="{{ $index + 1 }}" data-kkp-approved="{{ $hl ? '0' : '1' }}">
+            <thead><tr class="dtsr-bar">
+                <td colspan="4">TEMUAN NO. {{ $index + 1 }} <span class="code">Kode Temuan: {{ $item->nomor_dts ?: $dots }}</span>
+                    @include('findings.partials.dts-status')
+                </td>
+            </tr></thead>
+            <tbody>
+            <tr>
+                <td class="l">Judul Temuan</td>
+                <td colspan="3" data-dts-field="title"><b>{{ $item->title ?: $dots }}</b></td>
+            </tr>
+            <tr>
+                <td class="l">Klasifikasi Temuan</td><td class="v" data-dts-field="classification">{{ $item->classification ?: $dots }}</td>
+                <td class="l">Risk Rating</td><td class="v" data-dts-field="risk">{{ $item->risk_level }}</td>
+            </tr>
+            <tr>
+                <td class="l">Potensi Exposure (Rp)</td><td class="v" data-dts-field="exposure">{{ $item->exposure_label ?? $dots }}</td>
+                <td class="l">Unit / PIC Penanggung Jawab (Auditi)</td><td class="v" data-dts-field="pic">{{ $item->pic ?: $dots }}</td>
+            </tr>
+            @foreach ($sections as $field => $label)
+                <tr>
+                    <td class="l">{{ $label }}</td>
+                    <td colspan="3" class="text" data-dts-field="{{ $field }}">@if (filled($item->{$field})){{ $item->documentHtml($field) }}@else<span class="dtsr-muted">{{ $dots }}</span>@endif</td>
+                </tr>
+            @endforeach
+            <tr>
+                <td class="l">Rencana Tindak Lanjut (Kesepakatan Exit Meeting)</td>
+                <td colspan="3" class="text" data-dts-field="rencana_tindak_lanjut">@if (filled($item->rencana_tindak_lanjut)){{ $item->documentHtml('rencana_tindak_lanjut') }}@else<span class="dtsr-muted">{{ $dots }}</span>@endif</td>
+            </tr>
+            {{-- Kesimpulan (teks bebas): sumber Temuan & Rekomendasi pada Matriks Tindak Lanjut Laporan Audit --}}
+            <tr class="dtsr-kes"><td colspan="4">Kesimpulan</td></tr>
+            @foreach (['kesimpulan_temuan' => 'Temuan', 'kesimpulan_rekomendasi' => 'Rekomendasi'] as $field => $label)
+                <tr data-dts-kesimpulan="{{ $field }}">
+                    <td class="l">{{ $label }}</td>
+                    <td colspan="3" class="text" data-dts-field="{{ $field }}">@if (filled($item->{$field})){{ $item->{$field} }}@else<span class="dtsr-muted">{{ $dots }}</span>@endif</td>
+                </tr>
+            @endforeach
+            </tbody>
+        </table>
+    @empty
+        <p class="dtsr-empty">{{ $emptyMessage ?? 'Belum ada temuan pada DTS ini.' }}</p>
+    @endforelse
+
+    <p class="dtsr-footnote">* Setiap temuan hasil pemeriksaan pada engagement ini tercantum sebagai blok Temuan tersendiri.</p>
+
+    <div class="dtsr-sign">
+        <p class="role">Ketua Tim,</p>
+        <p>Tanggal: {{ $signedAt('ketua_validated_at') ?? $dots }}</p>
+        <div class="space"></div>
+        <p class="name">( {{ $ketuaTim ? $ketuaTim->name.' — Ketua Tim' : 'Nama & Jabatan' }} )</p>
+    </div>
+    <div class="dtsr-sign">
+        <p class="role">Penyelia,</p>
+        <p>Tanggal: {{ $signedAt('penyelia_approved_at') ?? $dots }}</p>
+        <div class="space"></div>
+        <p class="name">( {{ $penyelia ? $penyelia->name.' — Penyelia' : 'Nama & Jabatan' }} )</p>
+    </div>
+    <div class="dtsr-sign">
+        <p class="role">Mengetahui &amp; Menyetujui,<br>Perwakilan Auditee,</p>
+        <p>Tanggal: {{ $dots }}</p>
+        <div class="space"></div>
+        <p class="name">( Nama &amp; Jabatan )</p>
+    </div>
+</div>
+</div>
+@endif

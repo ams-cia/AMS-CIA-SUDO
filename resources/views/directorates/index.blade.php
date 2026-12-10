@@ -7,6 +7,7 @@
     >
         @can('manage-system')
             <x-slot name="actions">
+                @include('backend.partials.export-button', ['dataset' => 'directorates'])
                 <a href="{{ route('backend.directorates.create') }}" class="px-4 py-2.5 bg-citilinkGreen hover:bg-emerald-400 text-citilinkDarkGreen text-xs font-black rounded-xl shadow-md transition flex items-center gap-2">
                     <i class="fa-solid fa-plus"></i> Tambah Direktorat
                 </a>
@@ -68,7 +69,7 @@
                                         class="px-3 py-1.5 bg-white border border-gray-200 hover:border-citilinkGreen text-gray-700 text-xs font-semibold rounded-lg transition">View</button>
                                     @can('manage-system')
                                         <a :href="row.edit_url" class="ml-1 px-3 py-1.5 bg-white border border-gray-200 hover:border-citilinkGreen text-gray-700 text-xs font-semibold rounded-lg transition">Edit</a>
-                                        <form :action="row.delete_url" method="POST" class="inline" @submit="if (!confirm('Hapus Direktorat ' + row.code + '?')) $event.preventDefault()">
+                                        <form :action="row.delete_url" method="POST" class="inline" :data-confirm="'Hapus Direktorat ' + row.code + '?'">
                                             @csrf @method('DELETE')
                                             <button class="ml-1 px-3 py-1.5 bg-white border border-gray-200 hover:border-red-300 text-red-600 text-xs font-semibold rounded-lg transition disabled:opacity-40"
                                                 :disabled="row.groups.length > 0 || row.findings > 0" :title="row.groups.length || row.findings ? 'Masih dipakai Group Divisi / Temuan' : 'Hapus'">Delete</button>

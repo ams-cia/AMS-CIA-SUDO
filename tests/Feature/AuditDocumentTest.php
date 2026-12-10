@@ -75,7 +75,7 @@ class AuditDocumentTest extends TestCase
         $this->actingAs($this->user)->post(route('documents.store'), $this->payload());
 
         $response = $this->actingAs($this->user)->get(route('documents.index'));
-        $response->assertOk()->assertSee('Upload Document')->assertSee('Search documents...');
+        $response->assertOk()->assertSee('Upload Document')->assertSee('Search documents...')->assertSee('All Files')->assertSee('Recent Files')->assertSee('Starred')->assertSee('Trash');
 
         $docs = $response->viewData('documents')->keyBy('category');
         $this->assertSame('AP-2026-001', $docs['Annual Audit']['related']);
@@ -124,8 +124,9 @@ class AuditDocumentTest extends TestCase
 
         $other = User::factory()->create();
         $this->actingAs($other)->delete(route('documents.destroy', $second))->assertForbidden();
-        $this->actingAs($other)->get(route('documents.create'))->assertForbidden();
-        $this->actingAs($other)->get(route('documents.index'))->assertOk()->assertDontSee('href="'.route('documents.create').'"', false);
+        // Semua user boleh membuat & mengunggah; mengganti versi milik orang lain tidak
+        $this->actingAs($other)->get(route('documents.create'))->assertOk();
+        $this->actingAs($other)->get(route('documents.create', ['replaces' => $second->id]))->assertForbidden();
         $this->actingAs($this->user)->delete(route('documents.destroy', $second))->assertRedirect(route('documents.index'));
         $this->assertNull($first->fresh()->superseded_at);
     }

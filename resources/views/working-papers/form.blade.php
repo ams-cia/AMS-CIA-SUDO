@@ -1,7 +1,7 @@
 @use('App\Models\WorkingPaper')
 @use('App\Models\WorkingPaperAttachment')
 @use('App\Support\RichText')
-<x-app-layout>
+<x-app-layout form3d>
     @php
         $editing = $paper->exists;
         $inputClass = 'w-full border-gray-300 rounded-lg shadow-sm text-sm focus:border-citilinkGreen focus:ring-citilinkGreen';
@@ -20,11 +20,13 @@
         $sectionFields = ['id', 'title', 'prepared_by', ...array_keys(WorkingPaper::ANALYSIS_SECTIONS)];
         // Bagian yang sudah disimpan orang lain terkunci: hanya penyusunnya (atau Administrator) yang dapat mengubahnya
         $isAdmin = auth()->user()->isAdministrator();
+        // Penyelia hanya melihat KKP: seluruh Judul KKP terkunci, Simpan & Batal nonaktif
+        $viewOnly = $paper->exists && $paper->isViewOnlyFor(auth()->user());
         $stored = $paper->sections->loadMissing('preparer')->keyBy('id');
         $sections = collect(old('sections', $paper->sections->map(fn ($s) => $s->only($sectionFields))->all()))
-            ->map(function ($s) use ($sectionFields, $stored, $isAdmin, $paper) {
+            ->map(function ($s) use ($sectionFields, $stored, $isAdmin, $paper, $viewOnly) {
                 $owned = $stored->get((int) ($s['id'] ?? 0));
-                $locked = $owned && ! $owned->canEdit(auth()->user());
+                $locked = $owned && ($viewOnly || ! $owned->canEdit(auth()->user()));
                 $s = $locked ? $owned->only($sectionFields) : $s;
                 if (! $locked && ! $isAdmin) {
                     $s['prepared_by'] = auth()->id();
@@ -33,18 +35,21 @@
                 // Hasil analisis: isi awal editor rich text; bagian terkunci ditampilkan sebagai HTML siap baca
                 $analysis = collect(WorkingPaper::ANALYSIS_SECTIONS)->keys();
 
-                return collect($sectionFields)->mapWithKeys(fn ($f) => [$f => $analysis->contains($f) ? RichText::forEditor($s[$f] ?? null) : (string) ($s[$f] ?? '')])->all() + [
+                return collect($sectionFields)->mapWithKeys(fn ($f) => [$f => $analysis->contains($f) ? RichText::forEditor(RichText::templateFont($s[$f] ?? null)) : (string) ($s[$f] ?? '')])->all() + [
                     'locked' => $locked,
                     'owner' => $locked ? $owned->preparer?->name : null,
+                    // Alasan terkunci: milik penyusun lain, atau sudah diajukan / disetujui Ketua Tim
+                    'lock_reason' => ! $locked ? null : ($viewOnly ? 'Penyelia hanya dapat melihat' : ($owned->isOpen()
+                        ? 'Hanya dapat diubah oleh '.($owned->preparer?->name ?? 'penyusunnya')
+                        : $owned->review_status_label.' — terkunci sampai dikembalikan Ketua Tim')),
                     'html' => $locked ? $analysis->mapWithKeys(fn ($f) => [$f => $paper->rich($owned->{$f})])->all() : (object) [],
-                    // Ringkasan otomatis tersimpan bagian ini
-                    'ai' => $owned ? $owned->summaryData() : ['summary' => null, 'at' => null],
                 ];
             })
             ->values();
         $config = [
             'editing' => $editing,
             'admin' => $isAdmin,
+            'viewOnly' => $viewOnly,
             'userId' => (string) auth()->id(),
             'engagements' => $engagementData,
             'leaders' => $leaders,
@@ -52,7 +57,7 @@
             'nextCodes' => $engagements->pluck('start_date')->map->year->unique()->mapWithKeys(fn ($y) => [$y => WorkingPaper::nextCode($y)]),
             'engagementId' => (string) old('audit_engagement_id', $paper->audit_engagement_id ?? ''),
             'sections' => $sections,
-            'blank' => array_fill_keys($sectionFields, '') + ['locked' => false, 'owner' => null, 'html' => (object) [], 'ai' => ['summary' => null, 'at' => null]],
+            'blank' => array_fill_keys($sectionFields, '') + ['locked' => false, 'owner' => null, 'html' => (object) []],
             // Lampiran (banyak file) + popup pratinjau; nama file dapat di-mention (@) pada isian
             'attachments' => $paper->attachments->map->viewerData()->values(),
             'fileTypes' => WorkingPaper::FILE_TYPES,
@@ -60,8 +65,6 @@
             'fileMaxKb' => WorkingPaper::FILE_MAX_KB,
             'filesPerUpload' => WorkingPaper::FILES_PER_UPLOAD,
             'editorBase' => asset('vendor/tinymce'),
-            // Ringkasan otomatis per bagian (tombol "Buat Ringkasan")
-            'summaryUrl' => $editing ? route('working-papers.sections.summary', [$paper, '__ID__']) : null,
         ];
         $analysisHints = [
             'proses_konfirmasi' => 'Konfirmasi / klarifikasi kepada Group Divisi atau pihak terkait beserta hasilnya.',
@@ -100,10 +103,10 @@
     @endif
 
     @if ($openComments->isNotEmpty())
-        <!-- Daftar revisi dari komentar reviu Ketua Tim -->
+        <!-- Daftar revisi dari komentar tinjauan Ketua Tim -->
         <div class="mb-6 bg-amber-50 border border-amber-200 border-l-4 border-l-amber-500 rounded-xl p-4 text-xs text-amber-900" data-open-comments>
             <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <p class="font-extrabold text-amber-950"><i class="fa-regular fa-comment-dots mr-1"></i> {{ $openComments->count() }} komentar reviu perlu ditindaklanjuti</p>
+                <p class="font-extrabold text-amber-950"><i class="fa-regular fa-comment-dots mr-1"></i> {{ $openComments->count() }} komentar tinjauan perlu ditindaklanjuti</p>
                 <a href="{{ route('working-papers.show', $paper) }}" class="font-bold text-citilinkDarkGreen hover:underline">Balas / lihat di dokumen →</a>
             </div>
             <ul class="space-y-2">
@@ -129,7 +132,7 @@
         </div>
     @else
         <form method="POST" action="{{ $editing ? route('working-papers.update', $paper) : route('working-papers.store') }}" enctype="multipart/form-data"
-            x-data="workingPaperForm(@js($config))" class="grid grid-cols-1 xl:grid-cols-[1fr_22rem] gap-6 items-start">
+            x-data="workingPaperForm(@js($config))" @submit="if (viewOnly) $event.preventDefault(); else submitting = true" class="grid grid-cols-1 xl:grid-cols-[1fr_22rem] gap-6 items-start">
             @csrf
             @if ($editing) @method('PUT') @endif
 
@@ -144,7 +147,14 @@
                             @foreach ($engagements as $engagement)
                                 <option value="{{ $engagement->id }}">{{ $engagement->engagement_code }} — {{ $engagement->title }}</option>
                             @endforeach
+                            {{-- Satu KKP per engagement: engagement yang KKP-nya sudah dibuat tidak dapat dipilih lagi --}}
+                            @foreach ($lockedEngagements ?? [] as $locked)
+                                <option value="" disabled data-kkp-locked>{{ $locked['engagement']->engagement_code }} — {{ $locked['engagement']->title }} (KKP sudah dibuat: {{ $locked['wp_code'] }})</option>
+                            @endforeach
                         </select>
+                        @if (! $editing && collect($lockedEngagements ?? [])->isNotEmpty())
+                            <p class="mt-1 text-[11px] text-gray-500"><i class="fa-solid fa-lock text-gray-400"></i> Engagement yang KKP-nya sudah dibuat tidak dapat dipilih. Tambahkan Judul KKP baru melalui <strong>Isi / Edit KKP</strong> pada KKP tersebut.</p>
+                        @endif
                         <p class="mt-1 text-[10px] text-gray-400" x-show="!current">Pilih engagement untuk menampilkan informasi SPT dan Audit Program.</p>
                     </div>
 
@@ -257,7 +267,7 @@
                                 <span class="ml-1 font-semibold normal-case tracking-normal text-gray-500" x-show="index > 0">· halaman <span x-text="index + 1"></span></span>
                             </p>
                             <span x-show="section.locked" class="px-2.5 py-1 text-[11px] font-bold text-gray-600 bg-white border border-gray-200 rounded-lg" data-kkp-locked>
-                                <i class="fa-solid fa-lock mr-1"></i> Hanya dapat diubah oleh <span x-text="section.owner || 'penyusunnya'"></span>
+                                <i class="fa-solid fa-lock mr-1"></i> <span x-text="section.lock_reason || ('Hanya dapat diubah oleh ' + (section.owner || 'penyusunnya'))"></span>
                             </span>
                             <button type="button" x-show="sections.length > 1 && !section.locked" @click="removeSection(index)"
                                 class="px-2.5 py-1 text-[11px] font-bold text-red-600 bg-white border border-red-200 hover:bg-red-50 rounded-lg">
@@ -314,18 +324,23 @@
                                 </div>
                             </div>
 
-                            @include('working-papers.partials.summary-panel')
                         </div>
                     </div>
                 </template>
 
+                @unless ($viewOnly)
+                @include('working-papers.partials.pending-removal')
                 <button type="button" @click="addSection()" class="w-full py-3 border-2 border-dashed border-citilinkGreen/60 hover:border-citilinkGreen hover:bg-emerald-50 text-citilinkDarkGreen text-sm font-bold rounded-xl transition flex items-center justify-center gap-2">
                     <i class="fa-solid fa-plus"></i> <span x-text="'Tambah KKP ' + (sections.length + 1)">Tambah KKP</span>
                 </button>
+                @endunless
             </div>
 
             <!-- Sidebar -->
-            <aside class="xl:sticky xl:top-0 space-y-4">
+            {{-- Sidebar menempel setinggi layar: info & lampiran dapat digulir sendiri, kartu tombol Simpan/Batal selalu terlihat
+                 di bawahnya tanpa menutupi tulisan (layar < xl: urutan biasa di bawah form) --}}
+            <aside class="xl:sticky xl:top-0 xl:max-h-[calc(100vh-8rem)] flex flex-col gap-3" data-kkp-sidebar>
+                <div class="kkp-side-scroll xl:flex-1 xl:min-h-0 xl:overflow-y-auto space-y-4 xl:-m-2 xl:p-2">
                 <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-4">
                     <div class="grid grid-cols-2 gap-3">
                         <div>
@@ -369,7 +384,7 @@
                                         <i class="fa-regular fa-file shrink-0"></i><span class="truncate" x-text="item.name"></span>
                                     </button>
                                     <button type="button" @click="view(item)" title="Lihat" :aria-label="'Lihat ' + item.name" class="shrink-0 w-6 h-6 rounded text-gray-500 hover:bg-gray-200 hover:text-citilinkDarkGreen"><i class="fa-regular fa-eye"></i></button>
-                                    <button type="button" @click="item.removed = !item.removed; syncMentions()" :title="item.removed ? 'Batal hapus' : 'Hapus'" :aria-label="(item.removed ? 'Batal hapus ' : 'Hapus ') + item.name"
+                                    <button type="button" x-show="!viewOnly" @click="item.removed = !item.removed; syncMentions()" :title="item.removed ? 'Batal hapus' : 'Hapus'" :aria-label="(item.removed ? 'Batal hapus ' : 'Hapus ') + item.name"
                                         class="shrink-0 w-6 h-6 rounded hover:bg-gray-200" :class="item.removed ? 'text-gray-500' : 'text-red-600'"><i class="fa-solid" :class="item.removed ? 'fa-rotate-left' : 'fa-trash-can'"></i></button>
                                     <template x-if="item.removed"><input type="hidden" name="remove_attachments[]" :value="item.id"></template>
                                 </li>
@@ -387,6 +402,7 @@
                             </template>
                         </ul>
                         <p class="mb-2 text-[10px] text-red-600" x-show="files.some(f => f.removed)" x-cloak>Lampiran yang dicoret dihapus saat KKP disimpan.</p>
+                        @unless ($viewOnly)
                         <label class="relative flex flex-col items-center justify-center gap-1 px-3 py-4 border-2 border-dashed rounded-lg cursor-pointer text-center transition"
                             :class="dragging ? 'border-citilinkGreen bg-emerald-50' : 'border-gray-200 hover:border-citilinkGreen'"
                             @dragover.prevent="dragging = true" @dragleave.prevent="dragging = false" @drop.prevent="dragging = false; addFiles($event.dataTransfer.files)">
@@ -397,20 +413,43 @@
                         </label>
                         <p class="mt-1 text-[11px] text-red-600" x-show="fileError" x-text="fileError" x-cloak></p>
                         <p class="mt-1 text-[10px] text-gray-400">Ketik <b>@</b> pada isian (atau tombol <b>@ Lampiran</b> di editor) untuk me-mention file; nama pada mention mengikuti daftar lampiran ini.</p>
+                        @endunless
                     </div>
                 </div>
 
                 <div class="bg-emerald-50 border border-emerald-100 rounded-xl p-4 text-[11px] text-emerald-900 space-y-1.5">
                     <p class="font-bold"><i class="fa-solid fa-circle-info mr-1"></i> Alur Kertas Kerja</p>
-                    <p><strong>In Progress</strong> → Ketua Tim / Penyelia / Anggota Tim mengisi dan menambah Judul KKP, lalu mengajukan reviu. KKP 1, KKP 2, dst. yang sudah disimpan hanya dapat diubah oleh penyusunnya.</p>
-                    <p><strong>In Review</strong> → Ketua Tim mereviu, menyetujui atau mengembalikan dengan catatan.</p>
+                    <p><strong>In Progress</strong> → Ketua Tim / Anggota Tim mengisi dan menambah Judul KKP, lalu mengajukan untuk ditinjau; Penyelia melihat. KKP 1, KKP 2, dst. yang sudah disimpan hanya dapat diubah oleh penyusunnya.</p>
+                    <p><strong>In Review</strong> → Ketua Tim meninjau, menyetujui atau mengembalikan dengan catatan.</p>
                     <p><strong>Reviewed</strong> → KKP final; unsur temuan dapat dijadikan DTS.</p>
                 </div>
+                </div>
 
-                <button type="submit" class="w-full py-3 bg-citilinkDarkGreen hover:bg-emerald-800 text-white text-sm font-bold rounded-xl shadow-md flex items-center justify-center gap-2">
-                    <i class="fa-solid fa-floppy-disk"></i> {{ $editing ? 'Simpan Perubahan' : 'Simpan Kertas Kerja' }}
-                </button>
-                <a href="{{ $editing ? route('working-papers.show', $paper) : route('working-papers.index') }}" class="block text-center text-xs font-semibold text-gray-500 hover:text-gray-700">Batal</a>
+                {{-- Kartu aksi: Batal (sekunder) + Simpan (utama) berdampingan --}}
+                <div class="kkp-actionbar shrink-0 bg-white rounded-xl border border-gray-200 shadow-sm p-3 space-y-2.5" data-kkp-actionbar>
+                @if ($viewOnly)
+                    {{-- Penyelia: hanya melihat KKP, Simpan & Batal nonaktif --}}
+                    <div data-kkp-view-only class="space-y-2.5">
+                        <p class="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2"><i class="fa-solid fa-eye mr-1"></i> Penyelia hanya dapat melihat KKP. Isian KKP disimpan oleh Anggota Tim atau Ketua Tim.</p>
+                        <div class="flex items-center gap-2">
+                            <span aria-disabled="true" class="h-10 px-4 inline-flex items-center rounded-lg border border-gray-200 text-xs font-semibold text-gray-400 opacity-60 cursor-not-allowed">Batal</span>
+                            <button type="button" disabled class="flex-1 h-10 px-4 bg-citilinkDarkGreen text-white text-[13px] font-bold rounded-lg flex items-center justify-center gap-2 opacity-50 cursor-not-allowed">
+                                <i class="fa-solid fa-floppy-disk"></i> Simpan Perubahan
+                            </button>
+                        </div>
+                        <a href="{{ route('working-papers.show', $paper) }}" class="block text-center text-xs font-semibold text-citilinkDarkGreen hover:underline"><i class="fa-solid fa-arrow-left mr-1"></i> Kembali ke detail KKP</a>
+                    </div>
+                @else
+                    @include('working-papers.partials.pending-removal')
+                    <div class="flex items-center gap-2">
+                        <a href="{{ $editing ? route('working-papers.show', $paper) : route('working-papers.index') }}" @click="leave($event)"
+                            class="h-10 px-4 inline-flex items-center rounded-lg border border-gray-200 bg-white text-xs font-semibold text-gray-600 hover:text-gray-800 hover:border-gray-300">Batal</a>
+                        <button type="submit" class="flex-1 h-10 px-4 bg-citilinkDarkGreen hover:bg-emerald-800 text-white text-[13px] font-bold rounded-lg shadow-md flex items-center justify-center gap-2">
+                            <i class="fa-solid fa-floppy-disk"></i> {{ $editing ? 'Simpan Perubahan' : 'Simpan Kertas Kerja' }}
+                        </button>
+                    </div>
+                @endif
+                </div>
             </aside>
         </form>
 
@@ -434,15 +473,16 @@
         <script>
             window.workingPaperForm = function (config) {
                 let seq = 0;
-                const withKey = (section) => ({ ...section, key: ++seq, aiBusy: false, aiMessage: '', aiError: '' });
+                const withKey = (section) => ({ ...section, key: ++seq });
                 // File baru yang belum diunggah (di luar data reaktif agar tetap objek File asli)
                 const rawFiles = new Map();
                 const MENTION = '#lampiran-';
 
                 return {
                     editing: config.editing,
-                    summaryUrl: config.summaryUrl,
                     admin: config.admin,
+                    // Penyelia hanya melihat KKP (tanpa hapus / unggah lampiran, tanpa simpan)
+                    viewOnly: config.viewOnly,
                     engagements: config.engagements,
                     leaders: config.leaders,
                     nextCodes: config.nextCodes,
@@ -454,10 +494,38 @@
                     tokenSeq: 0,
                     fileError: '',
                     dragging: false,
+                    // Judul KKP tersimpan yang dihapus di form (baru terhapus saat Simpan) & penanda perubahan belum disimpan
+                    removed: [],
+                    dirty: false,
+                    submitting: false,
 
                     init() {
                         if (!this.sections.length) this.sections.push(withKey(this.blankSection()));
                         if (!this.editing) this.applyEngagement();
+                        if (this.viewOnly) return;
+                        // Isian biasa yang diubah pengguna; editor rich text ditandai di mountEditor
+                        this.$el.addEventListener('input', (event) => { if (event.isTrusted) this.dirty = true; });
+                        this.$el.addEventListener('change', (event) => { if (event.isTrusted) this.dirty = true; });
+                        // Tutup tab / muat ulang / pindah menu sebelum menyimpan: peringatan browser
+                        window.addEventListener('beforeunload', (event) => {
+                            if (this.hasUnsaved()) { event.preventDefault(); event.returnValue = ''; }
+                        });
+                    },
+
+                    hasUnsaved() {
+                        return !this.submitting && (this.dirty || this.removed.length > 0);
+                    },
+
+                    // Tombol Batal: konfirmasi bila ada perubahan (mis. Judul KKP yang dihapus) yang belum disimpan
+                    async leave(event) {
+                        if (!this.hasUnsaved()) return;
+                        event.preventDefault();
+                        const href = event.currentTarget.href;
+                        const what = this.removed.length ? ' Judul KKP yang Anda hapus (' + this.removed.map(item => item.label).join(', ') + ') tidak akan terhapus.' : '';
+                        if (await window.amsConfirm('Perubahan belum disimpan.' + what + ' Tinggalkan halaman tanpa menyimpan?', { title: 'Tinggalkan halaman?', okLabel: 'Ya, Tinggalkan' })) {
+                            this.submitting = true;
+                            window.location.href = href;
+                        }
                     },
 
                     get current() {
@@ -495,40 +563,29 @@
                         this.$nextTick(() => document.getElementById('title-' + (this.sections.length - 1))?.focus());
                     },
 
-                    removeSection(index) {
-                        if (this.sections.length > 1 && !this.sections[index].locked && confirm('Hapus KKP ' + (index + 1) + ' beserta hasil analisisnya?')) {
+                    async removeSection(index) {
+                        const section = this.sections[index];
+                        const saved = Boolean(section?.id);
+                        const message = 'Hapus KKP ' + (index + 1) + ' beserta hasil analisisnya?'
+                            + (saved ? ' Penghapusan baru tersimpan setelah Anda menekan Simpan Perubahan.' : '');
+                        if (this.sections.length > 1 && !section.locked && await window.amsConfirm(message)) {
                             // Editor pada bagian yang dihapus dilepas dahulu
                             const card = this.$root.querySelectorAll('[data-kkp-section]')[index];
                             window.tinymce.get().filter(editor => card && card.contains(editor.targetElm)).forEach(editor => editor.remove());
                             this.sections.splice(index, 1);
+                            if (saved) {
+                                const title = (section.title || '').trim() || 'tanpa judul';
+                                this.removed.push({ section, index, label: 'KKP ' + (index + 1) + ' \u2014 ' + title });
+                            } else {
+                                this.dirty = true;
+                            }
                         }
                     },
 
-                    /* ---------------- Ringkasan otomatis per bagian ---------------- */
-                    // Merangkum isi & lampiran yang SUDAH tersimpan untuk bagian ini
-                    async summarize(section) {
-                        if (!section.id || !config.summaryUrl || section.aiBusy) return;
-                        section.aiBusy = true;
-                        section.aiMessage = '';
-                        section.aiError = '';
-                        try {
-                            const response = await fetch(config.summaryUrl.replace('__ID__', section.id), {
-                                method: 'POST',
-                                headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content },
-                            });
-                            const data = await response.json().catch(() => ({}));
-                            if (!response.ok) throw new Error(response.status === 419 ? 'Sesi berakhir. Muat ulang halaman lalu coba lagi.' : (data.message || 'Ringkasan gagal dibuat. Coba lagi.'));
-                            section.ai = { summary: data.summary, at: data.at };
-                            section.aiMessage = data.message;
-                        } catch (e) {
-                            section.aiError = e.message;
-                        } finally {
-                            section.aiBusy = false;
-                        }
-                    },
-
-                    formatNumber(value) {
-                        return Number(value).toLocaleString('id-ID', { maximumFractionDigits: 2 });
+                    // Batalkan hapus: Judul KKP kembali ke posisinya semula (editor dipasang ulang oleh x-for)
+                    restoreSection(i) {
+                        const [item] = this.removed.splice(i, 1);
+                        if (item) this.sections.splice(Math.min(item.index, this.sections.length), 0, item.section);
                     },
 
                     /* ---------------- Editor rich text ---------------- */
@@ -554,17 +611,29 @@
                             branding: false,
                             promotion: false,
                             plugins: 'lists advlist table link autolink searchreplace fullscreen autoresize charmap',
-                            toolbar: 'undo redo | blocks fontsize | bold italic underline strikethrough | forecolor backcolor | '
-                                + 'alignleft aligncenter alignright alignjustify | bullist numlist outdent indent | table link charmap kkpmention | '
+                            toolbar: 'undo redo | blocks fontfamily fontsize | bold italic underline strikethrough | forecolor backcolor | '
+                                + 'alignleft aligncenter alignright alignjustify | bullist numlist amsnumbering outdent indent amsruler | table link charmap kkpmention | '
                                 + 'removeformat searchreplace fullscreen',
                             toolbar_mode: 'sliding',
                             block_formats: 'Paragraf=p; Judul 1=h2; Judul 2=h3; Judul 3=h4',
-                            font_size_formats: '9pt 10pt 11pt 12pt 14pt 16pt 18pt',
+                            font_size_formats: '8pt 9pt 10pt 11pt 12pt 14pt 16pt 18pt 20pt 24pt',
+                            font_family_formats: 'Calibri (template)=Calibri, Carlito, sans-serif; Arial=Arial, Helvetica, sans-serif; Cambria=Cambria, Georgia, serif; '
+                                + 'Times New Roman=Times New Roman, Times, serif; Tahoma=Tahoma, Geneva, sans-serif; Verdana=Verdana, Geneva, sans-serif; Courier New=Courier New, Courier, monospace',
+                            // Jenis & ukuran huruf yang dipilih penyusun (teks maupun isi tabel) ditandai kelas ams-fs dan selalu disimpan;
+                            // ukuran/jenis tanpa tanda (bawaan tempelan Word/Excel/web) mengikuti template KKP (App\Support\RichText::templateFont)
+                            formats: {
+                                fontsize: { inline: 'span', classes: 'ams-fs', styles: { fontSize: '%value' }, toggle: false, clear_child_styles: true, remove_similar: true },
+                                fontname: { inline: 'span', classes: 'ams-fs', styles: { fontFamily: '%value' }, toggle: false, clear_child_styles: true, remove_similar: true },
+                            },
                             min_height: 160,
                             max_height: 520,
                             autoresize_bottom_margin: 12,
                             // Gambar & berkas tidak disisipkan ke teks: unggah sebagai lampiran lalu mention dengan @
                             paste_data_images: false,
+                            // Klik kanan di daftar bernomor: Lanjutkan / Mulai ulang / Atur nomor awal (resources/js/editor-tools.js)
+                            contextmenu: 'link table amsnumbering',
+                            // Tempel dari Word: format bawaan (indentasi, margin, font, spasi) dibuang otomatis (resources/js/app.js)
+                            paste_postprocess: (editor, args) => window.amsCleanPaste?.(args.node),
                             invalid_elements: 'img,script,style,iframe,object,embed,form,input,button,video,audio,svg',
                             convert_urls: false,
                             entity_encoding: 'raw',
@@ -595,11 +664,15 @@
                             target: el,
                             placeholder: el.getAttribute('placeholder') || '',
                             setup(editor) {
+                                // Penggaris indent paragraf & penomoran lanjut (resources/js/editor-tools.js)
+                                window.amsEditorSetup?.(editor);
                                 form.registerMentions(editor);
                                 editor.on('change input undo redo ExecCommand', () => {
                                     if (applying) return;
                                     last = editor.getContent();
                                     set(last);
+                                    // Suntingan pengguna (bukan isi otomatis) = perubahan belum disimpan
+                                    if (editor.isDirty()) form.dirty = true;
                                 });
                                 editor.on('init', () => {
                                     form.markMentions(editor);

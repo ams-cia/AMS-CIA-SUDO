@@ -1,0 +1,30 @@
+<div class="ap-title">AUDIT PROGRAM</div>
+<div class="ap-sub">{{judul_pemeriksaan}}</div>
+<div><strong>Ref. :</strong> <span class="ap-sub">{{ref_spt}}</span></div>
+<table class="ap-info"><colgroup><col style="width: 17%"><col style="width: 2%"><col style="width: 29%"><col style="width: 19%"><col style="width: 2%"><col style="width: 31%"></colgroup>
+<tbody>
+<tr><td>No. KKP</td><td>:</td><td class="v" colspan="4">{{no_kkp}}</td></tr>
+<tr><td>Obyek Pemeriksaan</td><td>:</td><td class="v">{{obyek}}</td><td>Sasaran Pemeriksaan</td><td>:</td><td class="v">{{sasaran}}</td></tr>
+<tr><td>Periode Pemeriksaan</td><td>:</td><td class="v">{{periode}}</td><td>Tanggal Pelaksanaan</td><td>:</td><td class="v">{{tanggal_pelaksanaan}}</td></tr>
+</tbody>
+</table>
+<table class="ap-table"><colgroup><col style="width: 4.5%"><col style="width: 41.5%"><col style="width: 15%"><col style="width: 21%"><col style="width: 18%"></colgroup>
+<thead><tr><th>NO</th><th>URAIAN</th><th>PELAKSANA</th><th>WAKTU</th><th>KETERANGAN</th></tr></thead>
+<tbody>
+<tr class="ap-head" data-ap-row="tujuan"><td class="no">I</td><td><div class="ap-row-title">TUJUAN PEMERIKSAAN</div><div>{{tujuan|(Kecukupan efektivitas pengendalian internal)}}</div></td><td class="c">{{tujuan_pelaksana}}</td><td class="c">{{tujuan_waktu}}</td><td class="ap-ket">{{tujuan_keterangan}}</td></tr>
+<tr class="ap-head" data-ap-row="ruang_lingkup"><td class="no">II</td><td><div class="ap-row-title">RUANG LINGKUP PEMERIKSAAN</div><div>{{ruang_lingkup|(5 perangkat pengendalian internal)}}</div></td><td class="c">{{ruang_lingkup_pelaksana}}</td><td class="c">{{ruang_lingkup_waktu}}</td><td class="ap-ket">{{ruang_lingkup_keterangan}}</td></tr>
+<tr class="ap-head ap-rowhead" data-ap-row="pendahuluan"><td class="no">III</td><td><div class="ap-row-title">LANGKAH KERJA PENDAHULUAN</div><div class="ap-hint" data-unless="pendahuluan">(Tujuan Divisi Auditee serta bisnis prosesnya)</div></td><td class="c"><div data-unless="pendahuluan">{{pelaksana_bawaan}}</div></td><td>&nbsp;</td><td>&nbsp;</td></tr>
+<tr data-repeat="pendahuluan"><td>&nbsp;</td><td><div class="ap-item"><span>{{pendahuluan.nomor}}.</span><div class="ap-text">{{pendahuluan.uraian}}</div></div></td><td class="c">{{pendahuluan.pelaksana}}</td><td class="c">{{pendahuluan.waktu}}</td><td class="ap-ket">{{pendahuluan.keterangan}}</td></tr>
+<tr class="ap-head ap-rowhead" data-ap-row="lanjutan"><td class="no">IV</td><td><div class="ap-row-title">LANGKAH KERJA LANJUTAN</div><div data-if="identifikasi_risiko">{{identifikasi_risiko}}</div><div class="ap-hint" data-unless="lanjutan">(Risiko signifikan yang dikelola hingga berada di level yang dapat diterima)</div></td><td class="c"><div data-unless="lanjutan">{{pelaksana_bawaan}}</div></td><td>&nbsp;</td><td>&nbsp;</td></tr>
+<tr data-repeat="lanjutan"><td>&nbsp;</td><td><div class="ap-item"><span>{{lanjutan.nomor}}.</span><div class="ap-text">{{lanjutan.uraian}}</div></div></td><td class="c">{{lanjutan.pelaksana}}</td><td class="c">{{lanjutan.waktu}}</td><td class="ap-ket">{{lanjutan.keterangan}}</td></tr>
+<tr class="ap-head ap-rowhead" data-ap-row="penyelesaian"><td class="no">V</td><td><div class="ap-row-title">PENYELESAIAN PEMERIKSAAN</div></td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr>
+<tr data-repeat="penyelesaian"><td>&nbsp;</td><td><div class="ap-item"><span>{{penyelesaian.nomor}}.</span><div>{{penyelesaian.uraian}}</div></div></td><td class="c">{{penyelesaian.pelaksana}}</td><td class="c">{{penyelesaian.waktu}}</td><td class="ap-ket">{{penyelesaian.keterangan}}</td></tr>
+</tbody>
+</table>
+<table class="ap-sign">
+<tbody><tr>
+<td data-ap-sign="1"><div>Disiapkan Oleh:</div><div class="space">&nbsp;</div><div>({{ketua_tim}})</div><div>Ketua Tim</div><div>Tanggal: {{tanggal_disiapkan}}</div></td>
+<td data-ap-sign="2"><div>Diperiksa Oleh:</div><div class="space">&nbsp;</div><div>({{penyelia}})</div><div>Penyelia</div><div>Tanggal: {{tanggal_diperiksa}}</div></td>
+<td data-ap-sign="3"><div>Disetujui Oleh:</div><div class="space">&nbsp;</div><div>({{penanggungjawab}})</div><div>Penanggung Jawab</div><div>Tanggal: {{tanggal_disetujui}}</div></td>
+</tr></tbody>
+</table>

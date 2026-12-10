@@ -1,4 +1,4 @@
-<x-app-layout>
+<x-app-layout form3d>
     @include('workdays.partials.banner')
 
     <div class="max-w-5xl mx-auto space-y-6">

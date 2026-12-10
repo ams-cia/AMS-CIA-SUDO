@@ -2,6 +2,9 @@
 
 namespace App\Models;
 
+use App\Notifications\AuditActivity;
+use App\Support\AuditAccess;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -17,7 +20,7 @@ class AuditEngagement extends Model
     public const STAGES = [
         'SPT' => ['label' => 'Surat Perintah Tugas', 'code' => 'SPT', 'short' => 'SPT', 'description' => 'Surat Perintah Tugas diterbitkan dan tim audit ditetapkan.', 'module' => 'SPT'],
         'Audit Program' => ['label' => 'Audit Program', 'code' => 'AP', 'short' => 'Audit Program', 'description' => 'Penyusunan dan pelaksanaan prosedur Audit Program.', 'module' => 'Audit Program'],
-        'KKP' => ['label' => 'Kertas Kerja Pemeriksaan', 'code' => 'KKP', 'short' => 'KKP', 'description' => 'Penyusunan Kertas Kerja Pemeriksaan dan reviu oleh Ketua Tim.', 'module' => 'Kertas Kerja Pemeriksaan'],
+        'KKP' => ['label' => 'Kertas Kerja Pemeriksaan', 'code' => 'KKP', 'short' => 'KKP', 'description' => 'Penyusunan Kertas Kerja Pemeriksaan dan peninjauan oleh Ketua Tim.', 'module' => 'Kertas Kerja Pemeriksaan'],
         'DTS' => ['label' => 'Daftar Temuan Sementara', 'code' => 'DTS', 'short' => 'DTS', 'description' => 'Penyusunan Daftar Temuan Sementara dan tanggapan Group Divisi.', 'module' => 'Daftar Temuan Sementara'],
         'LHA' => ['label' => 'Laporan Hasil Audit', 'code' => 'LHA', 'short' => 'LHA', 'description' => 'Penerbitan Laporan Hasil Audit.', 'module' => 'Laporan Audit'],
         'Executive Summary' => ['label' => 'Executive Summary', 'code' => 'EXSUM', 'short' => 'EXSUM', 'description' => 'Ringkasan eksekutif hasil audit untuk manajemen.', 'module' => '-'],
@@ -30,6 +33,9 @@ class AuditEngagement extends Model
     public const STATUSES = ['Planned', 'In Progress', 'Closed'];
 
     protected $guarded = [];
+
+    /** Perubahan tahap berikutnya dilakukan sistem (riwayat tahap mencatat "Otomatis"). */
+    protected bool $stageChangedAutomatically = false;
 
     protected function casts(): array
     {
@@ -54,7 +60,8 @@ class AuditEngagement extends Model
                 $history[] = [
                     'stage' => $engagement->current_stage,
                     'at' => now()->toDateTimeString(),
-                    'by' => auth()->user()?->name,
+                    'by' => $engagement->stageChangedAutomatically ? 'Otomatis' : auth()->user()?->name,
+                    'auto' => $engagement->stageChangedAutomatically,
                 ];
                 $engagement->stage_history = $history;
             }
@@ -64,6 +71,83 @@ class AuditEngagement extends Model
         static::saved(function (AuditEngagement $engagement) {
             $engagement->syncAuditPlan();
         });
+
+        // Engagement baru langsung menyesuaikan tahap dengan dokumen yang sudah ada (mis. SPT sudah disetujui)
+        static::created(function (AuditEngagement $engagement) {
+            $engagement->syncStage();
+        });
+    }
+
+    /**
+     * Tahap yang seharusnya dicapai berdasarkan keluaran tiap modul (tanpa tombol "lanjut tahap"):
+     * 2 Audit Program  — SPT disetujui (atau Audit Program sudah disusun);
+     * 3 KKP            — Audit Program Completed (approved Penanggung Jawab & AP bertanda tangan diunggah);
+     * 4 DTS            — seluruh KKP engagement Reviewed;
+     * 5 LHA            — seluruh temuan DTS sampai tahap Persetujuan, atau LHP sudah mulai disusun;
+     * 7 MTL            — LHP disetujui (Executive Summary belum memiliki modul, dianggap selesai bersama LHP);
+     * Closed           — LHP disetujui dan tidak ada rekomendasi yang masih terbuka.
+     */
+    public function automaticStage(): string
+    {
+        $spt = $this->spt()->first();
+        $procedures = $this->procedures()->get();
+        $papers = $this->workingPapers()->pluck('status');
+        $findings = $this->stageFindings()->pluck('dts_stage');
+        $lhps = $spt ? $spt->lhps()->get() : collect();
+        $lhpApproved = $lhps->contains(fn (Lhp $lhp) => $lhp->isApproved());
+        $openRecommendations = $lhpApproved && Recommendation::where('status', '!=', 'Closed')
+            ->whereHas('finding', fn ($query) => $this->scopeStageFindings($query))->exists();
+
+        return match (true) {
+            $lhpApproved && ! $openRecommendations => self::CLOSED,
+            $lhpApproved => 'Monitoring Tindak Lanjut',
+            $lhps->isNotEmpty() || ($findings->isNotEmpty() && $findings->every(fn ($stage) => in_array($stage, ['Persetujuan', 'Ditolak'], true)) && $findings->contains('Persetujuan')) => 'LHA',
+            $papers->isNotEmpty() && $papers->every(fn ($status) => $status === 'Reviewed') => 'DTS',
+            $procedures->isNotEmpty() && $procedures->every(fn (AuditProcedure $procedure) => $procedure->isSigned()) => 'KKP',
+            $procedures->isNotEmpty() || $spt?->status === 'APPROVED' => 'Audit Program',
+            default => array_key_first(self::STAGES),
+        };
+    }
+
+    /**
+     * Majukan tahap otomatis bila dokumen modul sudah memenuhi syarat. Tahap tidak pernah mundur
+     * (mis. Audit Program dibuka kembali), sehingga riwayat dan engagement lama tetap utuh.
+     */
+    public function syncStage(): bool
+    {
+        $target = $this->automaticStage();
+        if (array_search($target, self::stageOptions(), true) <= $this->stageIndex()) {
+            return false;
+        }
+
+        $from = $this->current_stage;
+        $this->stageChangedAutomatically = true;
+        $this->current_stage = $target;
+        $this->save();
+        $this->stageChangedAutomatically = false;
+
+        $this->loadMissing(['lead', 'spt.penyelia', 'spt.penanggungjawab']);
+        (new AuditActivity(
+            'engagement',
+            "Engagement masuk tahap {$target}",
+            "{$this->engagement_code} — {$this->title}: {$from} → {$target} (otomatis).",
+            route('audit-engagements.show', $this),
+            important: $target === self::CLOSED,
+        ))->sendTo($this->lead, $this->spt?->penyelia, $this->spt?->penanggungjawab);
+
+        return true;
+    }
+
+    /** Temuan (DTS) engagement, termasuk temuan lama yang hanya terhubung melalui SPT. */
+    public function stageFindings(): Builder
+    {
+        return $this->scopeStageFindings(Finding::query());
+    }
+
+    private function scopeStageFindings(Builder $query): Builder
+    {
+        return $query->where(fn ($q) => $q->where('audit_engagement_id', $this->id)
+            ->when($this->spt_id, fn ($q) => $q->orWhere(fn ($q) => $q->whereNull('audit_engagement_id')->where('spt_id', $this->spt_id))));
     }
 
     /**
@@ -88,10 +172,19 @@ class AuditEngagement extends Model
         ]);
     }
 
-    /** Audit Program engagement sudah disetujui: ada prosedurnya dan seluruhnya berstatus Reviewed. */
-    public function auditProgramApproved(): bool
+    /**
+     * Audit Program engagement sudah Completed: ada prosedurnya dan seluruhnya disetujui Penanggung Jawab
+     * serta AP bertanda tangan sudah diunggah Ketua Tim. Saat itu engagement masuk tahap KKP dan KKP dapat dibuat.
+     */
+    public function auditProgramCompleted(): bool
     {
-        return $this->procedures->isNotEmpty() && $this->procedures->every(fn (AuditProcedure $procedure) => $procedure->status === 'Reviewed');
+        return $this->procedures->isNotEmpty() && $this->procedures->every(fn (AuditProcedure $procedure) => $procedure->isSigned());
+    }
+
+    /** Engagement yang dokumen auditnya boleh dilihat user: namanya ada di SPT-nya, atau Super Admin. */
+    public function scopeOpenTo(Builder $query, User $user): Builder
+    {
+        return AuditAccess::seesAll($user) ? $query : $query->whereIn($this->qualifyColumn('id'), AuditAccess::engagementIds($user));
     }
 
     /** User tercatat sebagai Anggota Tim pada SPT engagement ini. */
@@ -218,6 +311,19 @@ class AuditEngagement extends Model
     public function procedures(): HasMany
     {
         return $this->hasMany(AuditProcedure::class);
+    }
+
+    /**
+     * Judul Audit Program = Sasaran (kolom area) Audit Program engagement ini.
+     * Dipakai sebagai judul pada tabel KKP dan DTS; null bila Audit Program belum dibuat/diisi.
+     */
+    public function getAuditProgramTitleAttribute(): ?string
+    {
+        $title = $this->procedures->sortBy('procedure_code')
+            ->map(fn (AuditProcedure $procedure) => trim(\App\Support\RichText::plain($procedure->area)))
+            ->first(fn (string $area) => $area !== '');
+
+        return $title ?: null;
     }
 
     public function lead(): BelongsTo

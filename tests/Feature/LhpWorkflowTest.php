@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Department;
+use App\Models\Finding;
 use App\Models\Lhp;
 use App\Models\Spt;
 use App\Models\User;
@@ -24,6 +25,8 @@ class LhpWorkflowTest extends TestCase
 
     private Spt $spt;
 
+    private Finding $finding;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -39,6 +42,11 @@ class LhpWorkflowTest extends TestCase
             'ketua_tim_id' => $this->ketua->id, 'menimbang' => '-', 'mengingat' => '-', 'memutuskan' => '-', 'status' => 'APPROVED',
         ]);
         $this->spt->anggotaTim()->attach($this->anggota->id);
+        // SPT sudah sampai tahap DTS: temuan disetujui Penyelia
+        $this->finding = Finding::create([
+            'spt_id' => $this->spt->id, 'department_id' => $department->id, 'title' => 'Pembayaran Ganda', 'kondisi' => 'a',
+            'status' => 'DTS_ISSUED', 'dts_stage' => 'Persetujuan', 'penyelia_approved_at' => now(),
+        ]);
     }
 
     private function payload(array $overrides = []): array
@@ -63,10 +71,23 @@ class LhpWorkflowTest extends TestCase
             $this->actingAs($user)->post(route('lhps.store'), $this->payload())->assertForbidden();
         }
 
+        // Administrator pun tidak menyusun Draft LHP (hanya Penyelia SPT terkait)
+        $admin = $this->admin();
+        $this->actingAs($admin)->get(route('lhps.index'))->assertDontSee('Buat Draft LHP');
+        $this->actingAs($admin)->get(route('lhps.create'))->assertForbidden();
+        $this->actingAs($admin)->post(route('lhps.store'), $this->payload())->assertForbidden();
+
         // SPT belum disetujui: Penyelia pun belum dapat
         $this->spt->update(['status' => 'REVIEW']);
         $this->actingAs($this->penyelia)->get(route('lhps.create'))->assertForbidden();
         $this->spt->update(['status' => 'APPROVED']);
+
+        // SPT belum sampai DTS (belum ada temuan disetujui Penyelia): Penyelia belum dapat
+        $this->finding->update(['penyelia_approved_at' => null]);
+        $this->actingAs($this->penyelia)->get(route('lhps.index'))->assertDontSee('Buat Draft LHP');
+        $this->actingAs($this->penyelia)->get(route('lhps.create'))->assertForbidden();
+        $this->actingAs($this->penyelia)->post(route('lhps.store'), $this->payload())->assertForbidden();
+        $this->finding->update(['penyelia_approved_at' => now()]);
 
         $this->actingAs($this->penyelia)->get(route('lhps.index'))->assertSee('Buat Draft LHP');
         $form = $this->actingAs($this->penyelia)->get(route('lhps.create'))->assertOk()->assertSee('Simpan Draft LHP');

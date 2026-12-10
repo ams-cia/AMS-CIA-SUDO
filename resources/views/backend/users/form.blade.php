@@ -1,6 +1,6 @@
 {{-- Backend · tambah & ubah user (Super Admin). Akun Super Admin: role, status, dan jabatan dikunci. --}}
 @use('App\Models\User')
-<x-app-layout>
+<x-app-layout form3d>
     @php
         $editing = $user->exists;
         $locked = $user->isSuperAdmin();

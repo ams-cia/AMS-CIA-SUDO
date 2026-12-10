@@ -73,7 +73,7 @@ class AuditReportBuilder
         ],
     ];
 
-    public function __construct(private int $year, private ?int $departmentId = null) {}
+    public function __construct(protected int $year, protected ?int $departmentId = null) {}
 
     public function build(string $key): array
     {
@@ -89,7 +89,7 @@ class AuditReportBuilder
 
     /* ------------------------------------------------------------------ Query dasar */
 
-    private function plans(): Collection
+    protected function plans(): Collection
     {
         return AuditPlan::with(['division', 'auditor', 'engagements'])
             ->where('fiscal_year', $this->year)
@@ -97,7 +97,7 @@ class AuditReportBuilder
             ->orderBy('nomor_pkpt')->get();
     }
 
-    private function engagements(): Collection
+    protected function engagements(): Collection
     {
         return AuditEngagement::with(['department', 'lead', 'procedures', 'workingPapers', 'findings'])
             ->whereYear('start_date', $this->year)
@@ -105,7 +105,7 @@ class AuditReportBuilder
             ->orderBy('engagement_code')->get();
     }
 
-    private function findingQuery(): Builder
+    protected function findingQuery(): Builder
     {
         return Finding::with(['engagement', 'department', 'recommendations'])
             ->where(fn ($q) => $q->whereHas('engagement', fn ($e) => $e->whereYear('start_date', $this->year))
@@ -114,14 +114,14 @@ class AuditReportBuilder
             ->orderBy('nomor_dts');
     }
 
-    private function recommendations(): Collection
+    protected function recommendations(): Collection
     {
         $findingIds = $this->findingQuery()->pluck('id');
 
         return Recommendation::with(['finding.department', 'finding.engagement'])->whereIn('finding_id', $findingIds)->orderBy('rec_code')->get();
     }
 
-    private function risks(): Collection
+    protected function risks(): Collection
     {
         $user = auth()->user();
 
@@ -149,7 +149,7 @@ class AuditReportBuilder
                 ['PKPT', $plans->where('type', 'PKPT')->count(), 'blue'],
                 ['Desk Audit', $plans->where('type', 'Desk Audit')->count(), 'violet'],
                 ['Special Audit', $plans->where('type', 'Special Audit')->count(), 'orange'],
-                ['Rata-rata Progres', round((float) $plans->avg('overall_progress')).'%', 'green'],
+                ['Rata-rata Progres', round((float) $plans->avg(fn (AuditPlan $p) => $p->display_progress)).'%', 'green'],
             ],
             'sections' => [[
                 'title' => "Daftar Annual Audit Tahun {$this->year}",
@@ -157,7 +157,7 @@ class AuditReportBuilder
                 'rows' => $plans->map(fn (AuditPlan $p) => [
                     $p->nomor_pkpt, $p->title, $p->type, $p->division?->name ?? '-', $p->priority_label,
                     $p->auditor?->name ?? '-', $p->start_date?->toDateString() ?? '-', $p->end_date?->toDateString() ?? '-',
-                    $p->engagements->pluck('engagement_code')->implode(', ') ?: '-', $p->status, $p->overall_progress.'%',
+                    $p->engagements->pluck('engagement_code')->implode(', ') ?: '-', $p->status, $p->display_progress.'%',
                 ])->all(),
             ]],
         ];
@@ -177,7 +177,7 @@ class AuditReportBuilder
             ],
             'sections' => [[
                 'title' => "Progres Audit Engagement Tahun {$this->year}",
-                'columns' => ['Engagement', 'Judul', 'Group Divisi', 'Lead Auditor', 'Periode', 'Tahap', 'Status', 'Penyelesaian', 'Prosedur Selesai', 'KKP Direviu', 'Temuan'],
+                'columns' => ['Engagement', 'Judul', 'Group Divisi', 'Lead Auditor', 'Periode', 'Tahap', 'Status', 'Penyelesaian', 'Prosedur Selesai', 'KKP Ditinjau', 'Temuan'],
                 'rows' => $engagements->map(fn (AuditEngagement $e) => [
                     $e->engagement_code, $e->title, $e->department?->name ?? '-', $e->lead?->name ?? '-',
                     $e->start_date->toDateString().' s.d. '.$e->end_date->toDateString(), $e->current_stage, $e->status, $e->progress.'%',
@@ -189,24 +189,32 @@ class AuditReportBuilder
         ];
     }
 
+    /** Rincian temuan (judul, rekomendasi) pada laporan hanya yang SPT-nya mencantumkan user; laporan angka tetap seluruhnya. */
+    protected function visibleFindings(): Builder
+    {
+        $user = auth()->user();
+
+        return $this->findingQuery()->when($user, fn (Builder $query) => $query->visibleTo($user));
+    }
+
     private function findingRows(Collection $findings, bool $withRecommendation = false): array
     {
         return $findings->map(fn (Finding $f) => array_merge([
             $f->nomor_dts, $f->title, $f->engagement?->engagement_code ?? '-', $f->department?->name ?? '-', $f->classification ?: '-',
             $f->risk_level, $f->pic ?: '-', $f->target_selesai?->toDateString() ?? '-', $f->dts_stage, $f->follow_up_status,
-        ], $withRecommendation ? [$f->rekomendasi ?: '-'] : []))->all();
+        ], $withRecommendation ? [$f->plainText('rekomendasi') ?: '-'] : []))->all();
     }
 
-    private const FINDING_COLUMNS = ['Finding ID', 'Judul Temuan', 'Engagement', 'Group Divisi', 'Klasifikasi Temuan', 'Risk Level', 'PIC', 'Due Date', 'Tahap DTS', 'Status'];
+    private const FINDING_COLUMNS = ['ID DTS', 'Judul Temuan', 'Engagement', 'Group Divisi', 'Klasifikasi Temuan', 'Risk Level', 'PIC', 'Due Date', 'Tahap DTS', 'Status'];
 
     private function findings(): array
     {
-        $findings = $this->findingQuery()->get();
+        $findings = $this->visibleFindings()->get();
 
         return [
             'summary' => [
                 ['Total Findings', $findings->count(), 'dark'],
-                ['Critical', $findings->where('severity', 'CRITICAL')->count(), 'red'],
+                ['Extreme', $findings->where('severity', 'CRITICAL')->count(), 'red'],
                 ['High', $findings->where('severity', 'HIGH')->count(), 'orange'],
                 ['Open', $findings->filter(fn ($f) => $f->follow_up_status === 'Open')->count(), 'blue'],
                 ['Overdue', $findings->filter(fn ($f) => $f->follow_up_status === 'Overdue')->count(), 'red'],
@@ -222,28 +230,28 @@ class AuditReportBuilder
 
     private function highRisk(): array
     {
-        $findings = $this->findingQuery()->whereIn('severity', ['CRITICAL', 'HIGH'])->get();
+        $findings = $this->visibleFindings()->whereIn('severity', ['CRITICAL', 'HIGH'])->get();
         $open = $findings->filter(fn ($f) => $f->follow_up_status !== 'Closed');
 
         return [
             'summary' => [
                 ['Temuan Risiko Tinggi', $findings->count(), 'dark'],
-                ['Critical', $findings->where('severity', 'CRITICAL')->count(), 'red'],
+                ['Extreme', $findings->where('severity', 'CRITICAL')->count(), 'red'],
                 ['High', $findings->where('severity', 'HIGH')->count(), 'orange'],
                 ['Belum Closed', $open->count(), 'blue'],
                 ['Overdue', $findings->filter(fn ($f) => $f->follow_up_status === 'Overdue')->count(), 'red'],
             ],
             'sections' => [[
-                'title' => 'Temuan Critical & High',
+                'title' => 'Temuan High Risk',
                 'columns' => [...self::FINDING_COLUMNS, 'Rekomendasi'],
-                'rows' => $this->findingRows($findings->sortBy(fn ($f) => [$f->severity === 'CRITICAL' ? 0 : 1, $f->nomor_dts])->values(), true),
+                'rows' => $this->findingRows($findings->sortBy('nomor_dts')->values(), true),
             ]],
         ];
     }
 
     private function overdue(): array
     {
-        $findings = $this->findingQuery()->get()->filter(fn ($f) => $f->follow_up_status === 'Overdue')->values();
+        $findings = $this->visibleFindings()->get()->filter(fn ($f) => $f->follow_up_status === 'Overdue')->values();
         $recommendations = $this->recommendations()->filter->isOverdue()->values();
         $late = fn ($date) => $date ? (int) $date->diffInDays(today()) : 0;
 
@@ -256,7 +264,7 @@ class AuditReportBuilder
             'sections' => [
                 [
                     'title' => 'Temuan Melewati Target Waktu',
-                    'columns' => ['Finding ID', 'Judul Temuan', 'Group Divisi', 'Risk Level', 'PIC', 'Due Date', 'Hari Terlambat', 'Tahap DTS'],
+                    'columns' => ['ID DTS', 'Judul Temuan', 'Group Divisi', 'Risk Level', 'PIC', 'Due Date', 'Hari Terlambat', 'Tahap DTS'],
                     'rows' => $findings->map(fn (Finding $f) => [
                         $f->nomor_dts, $f->title, $f->department?->name ?? '-', $f->risk_level, $f->pic ?: '-',
                         $f->target_selesai?->toDateString() ?? '-', $late($f->target_selesai), $f->dts_stage,
@@ -346,7 +354,7 @@ class AuditReportBuilder
                 ['Annual Audit', $plans->count(), 'dark'],
                 ['Engagement Berjalan', $engagements->where('status', 'In Progress')->count(), 'blue'],
                 ['Total Temuan', $findings->count(), 'orange'],
-                ['Temuan Critical/High', $findings->whereIn('severity', ['CRITICAL', 'HIGH'])->count(), 'red'],
+                ['Temuan Extreme / High Risk', $findings->whereIn('severity', ['CRITICAL', 'HIGH'])->count(), 'red'],
                 ['Implementation Rate', ($recommendations->count() ? round($closed / $recommendations->count() * 100) : 0).'%', 'green'],
                 ['Risiko '.implode('/', array_slice(RiskLevel::names(), 0, 2)), $risks->whereIn('risk_level', array_slice(RiskLevel::names(), 0, 2))->count(), 'red'],
             ],
@@ -373,7 +381,7 @@ class AuditReportBuilder
                 ],
                 [
                     'title' => '4. Temuan per Group Divisi',
-                    'columns' => ['Group Divisi', 'Total Temuan', 'Critical/High', 'Belum Closed'],
+                    'columns' => ['Group Divisi', 'Total Temuan', 'High Risk', 'Belum Closed'],
                     'rows' => $findings->groupBy(fn ($f) => $f->department?->name ?? '-')->map(fn ($g, $dept) => [
                         $dept, $g->count(), $g->whereIn('severity', ['CRITICAL', 'HIGH'])->count(), $g->filter(fn ($f) => $f->follow_up_status !== 'Closed')->count(),
                     ])->sortByDesc(1)->values()->all(),

@@ -4,8 +4,11 @@ namespace Tests\Feature;
 
 use App\Models\AuditEngagement;
 use App\Models\AuditPlan;
+use App\Models\AuditProcedure;
 use App\Models\Department;
 use App\Models\Finding;
+use App\Models\Lhp;
+use App\Models\Recommendation;
 use App\Models\Spt;
 use App\Models\User;
 use App\Models\WorkCalendar;
@@ -90,34 +93,66 @@ class AuditEngagementTest extends TestCase
         $this->assertSame(1, $this->lead->notifications()->count());
     }
 
-    public function test_stage_change_syncs_audit_plan_status_and_progress(): void
+    public function test_stage_advances_automatically_from_module_documents(): void
     {
-        $engagement = AuditEngagement::create($this->payload() + ['end_date' => '2027-02-01']);
-        $user = User::factory()->create();
+        $penanggungjawab = User::factory()->create();
+        $spt = Spt::create([
+            'nomor_surat' => 'CITILINK/JKTDZQG/ST-009/2026', 'perihal' => 'Audit', 'tanggal_surat' => '2026-09-23', 'lokasi' => 'Tangerang',
+            'department_id' => $this->department->id, 'audit_plan_id' => $this->plan->id, 'penanggungjawab_id' => $penanggungjawab->id,
+            'menimbang' => '-', 'mengingat' => '-', 'memutuskan' => '-', 'status' => 'REVIEW',
+        ]);
+        $engagement = AuditEngagement::create($this->payload(['spt_id' => $spt->id]) + ['end_date' => '2027-02-01']);
+        $other = AuditEngagement::create($this->payload(['spt_id' => $spt->id, 'audit_plan_id' => null]) + ['end_date' => '2027-02-01']);
+        $this->assertSame('SPT', $engagement->fresh()->current_stage);
 
-        $this->actingAs($user)->patch(route('audit-engagements.stage', $engagement), ['current_stage' => 'Audit Program']);
-        // Engagement berjalan → status Annual Audit In Progress; Progress Keseluruhan tetap dari penilaian tahapan
-        $this->assertSame('In Progress', $this->plan->fresh()->status);
-        $this->assertSame(0, $this->plan->fresh()->overall_progress);
-        $this->assertSame(14, $engagement->fresh()->progress); // tahap 2 dari 7
+        // 1 → 2: SPT disetujui (seluruh engagement SPT ikut maju). Engagement berjalan → status Annual Audit In Progress;
+        // Progress Keseluruhan tetap dari penilaian tahapan
+        $spt->update(['status' => 'APPROVED']);
+        $this->assertSame(['Audit Program', 14], [$engagement->fresh()->current_stage, $engagement->fresh()->progress]);
+        $this->assertSame('Audit Program', $other->fresh()->current_stage);
+        $this->assertSame(['In Progress', 0], [$this->plan->fresh()->status, $this->plan->fresh()->overall_progress]);
 
-        $this->actingAs($user)->patch(route('audit-engagements.stage', $engagement), ['current_stage' => 'Closed']);
-        $this->assertSame(100, $engagement->fresh()->progress);
-        $this->assertSame('In Progress', $this->plan->fresh()->status);
+        // 2 → 3: baru setelah Audit Program Completed (approved Penanggung Jawab + AP bertanda tangan diunggah)
+        $procedure = AuditProcedure::create([
+            'audit_engagement_id' => $engagement->id, 'procedure_code' => 'APR-2026-001', 'working_paper_code' => 'KKP-2026-001',
+            'area' => 'Area', 'objective' => 'Tujuan.', 'method' => 'Observation', 'sample_type' => 'Population', 'status' => 'Reviewed',
+        ]);
+        $this->assertSame('Audit Program', $engagement->fresh()->current_stage);
+        $procedure->update(['signed_file_path' => 'audit-programs/signed/ap.pdf', 'signed_file_name' => 'ap.pdf']);
+        $engagement->refresh();
+        $this->assertSame('KKP', $engagement->current_stage);
+        $this->assertSame(['KKP', 'Otomatis', true], [last($engagement->stage_history)['stage'], last($engagement->stage_history)['by'], last($engagement->stage_history)['auto']]);
+        $this->assertContains('Engagement masuk tahap KKP', $this->lead->notifications()->pluck('data')->pluck('title')->all());
 
-        // Completed saat penilaian seluruh tahapan 100%
-        $this->plan->fresh()->applyAssessment(array_fill_keys(array_keys(AuditPlan::stages()), 100));
-        $this->assertSame(['Completed', 100], [$this->plan->fresh()->status, $this->plan->fresh()->overall_progress]);
+        // Tahap tidak mundur walau Audit Program dibuka kembali
+        $procedure->update(['status' => 'In Progress']);
+        $this->assertSame('KKP', $engagement->fresh()->current_stage);
 
-        $this->actingAs($user)->patch(route('audit-engagements.stage', $engagement), ['current_stage' => 'Unknown'])
-            ->assertSessionHasErrors('current_stage');
+        // 4 → 5: seluruh temuan DTS mencapai Persetujuan; 5 → 7: LHP disetujui; Closed: rekomendasi seluruhnya Closed
+        $finding = Finding::create(['title' => 'Temuan', 'spt_id' => $spt->id, 'audit_engagement_id' => $engagement->id, 'department_id' => $this->department->id, 'severity' => 'HIGH']);
+        $this->assertSame('KKP', $engagement->fresh()->current_stage);
+        $finding->update(['dts_stage' => 'Persetujuan']);
+        $this->assertSame('LHA', $engagement->fresh()->current_stage);
+        $recommendation = Recommendation::create(['finding_id' => $finding->id, 'recommendation' => 'Perbaiki SOP.', 'priority' => 'High', 'pic' => 'VP Flight Operations', 'target_date' => '2027-03-31', 'status' => 'Open']);
+        $lhp = Lhp::create(['spt_id' => $spt->id, 'nomor_lhp' => 'LHP-001', 'tanggal_lhp' => '2026-12-01', 'judul_lhp' => 'LHP', 'status' => 'DRAFT']);
+        $this->assertSame('LHA', $engagement->fresh()->current_stage);
+        $lhp->update(['status' => 'APPROVED']);
+        $this->assertSame('Monitoring Tindak Lanjut', $engagement->fresh()->current_stage);
+        $recommendation->update(['status' => 'Closed']);
+        $this->assertSame(['Closed', 100], [$engagement->fresh()->current_stage, $engagement->fresh()->progress]);
+        // Progres Annual Audit mengikuti engagement: engagement Closed (100%) = Annual Audit Completed
+        $this->assertSame(['Completed', 100], [$this->plan->fresh()->status, $this->plan->fresh()->load('engagements')->display_progress]);
+
+        // Tidak ada lagi pindah tahap manual
+        $this->actingAs($this->admin())->patch("/audit-engagements/{$engagement->id}/stage", ['current_stage' => 'SPT'])->assertNotFound();
+        $this->assertSame('Closed', $engagement->fresh()->current_stage);
     }
 
     public function test_validation(): void
     {
         $this->actingAs($this->admin())
-            ->post(route('audit-engagements.store'), $this->payload(['title' => '', 'department_id' => '', 'lead_auditor_id' => '', 'current_stage' => 'X']))
-            ->assertSessionHasErrors(['title', 'department_id', 'lead_auditor_id', 'current_stage']);
+            ->post(route('audit-engagements.store'), $this->payload(['title' => '', 'department_id' => '', 'lead_auditor_id' => '']))
+            ->assertSessionHasErrors(['title', 'department_id', 'lead_auditor_id']);
     }
 
     public function test_index_create_and_show_pages(): void
@@ -146,7 +181,9 @@ class AuditEngagementTest extends TestCase
 
         $response = $this->actingAs($user)->get(route('audit-engagements.show', $engagement));
         $response->assertOk()
-            ->assertSee('Lanjut ke tahap')
+            // Tanpa tombol pindah tahap: tahap berjalan otomatis
+            ->assertDontSee('Lanjut ke tahap')->assertDontSee('Ubah tahap ke')
+            ->assertSee('Tahap berjalan')
             ->assertSee('5. Laporan Hasil Audit (LHA)')
             // Alur engagement dan kartu modul berurutan 1–7 dari kiri ke kanan
             ->assertSeeInOrder(['Surat Perintah Tugas', 'Audit Program', 'Kertas Kerja Pemeriksaan', 'Daftar Temuan Sementara', 'Laporan Hasil Audit', 'Executive Summary', 'Monitoring Tindak Lanjut'])
@@ -180,12 +217,14 @@ class AuditEngagementTest extends TestCase
 
         $this->actingAs($admin)->get(route('audit-engagements.show', $engagement))->assertSee(route('audit-engagements.edit', $engagement));
         $this->actingAs($admin)->get(route('audit-engagements.edit', $engagement))
-            ->assertOk()->assertSee('Edit Audit Engagement — AE-2026-001')->assertSee('Simpan Perubahan');
+            ->assertOk()->assertSee('Edit Audit Engagement — AE-2026-001')->assertSee('Simpan Perubahan')
+            ->assertDontSee('name="current_stage"', false)->assertSee('Ditentukan otomatis');
+        // Tahap tidak dapat diubah lewat form (dikirim pun diabaikan)
         $this->actingAs($admin)->put(route('audit-engagements.update', $engagement), $this->payload([
             'title' => 'Flight Operations Safety & Compliance Audit', 'current_stage' => 'Audit Program', 'end_date' => '2027-03-01',
         ]))->assertRedirect(route('audit-engagements.show', $engagement));
         $engagement->refresh();
-        $this->assertSame(['Flight Operations Safety & Compliance Audit', 'Audit Program', '2027-03-01', 'AE-2026-001'],
+        $this->assertSame(['Flight Operations Safety & Compliance Audit', 'SPT', '2027-03-01', 'AE-2026-001'],
             [$engagement->title, $engagement->current_stage, $engagement->end_date->toDateString(), $engagement->engagement_code]);
 
         // Engagement yang sudah berisi temuan tidak dapat dihapus

@@ -32,7 +32,7 @@ class NotificationController extends Controller
         return view('notifications.index', [
             'filter' => $filter,
             'notifications' => $notifications,
-            'items' => $notifications->getCollection()->map(fn ($n) => AuditActivity::present($n)),
+            'items' => AuditActivity::presentAll($notifications->getCollection(), $user),
             'unreadCount' => $user->unreadNotifications()->count(),
             'counts' => collect(['all', 'unread', 'read', 'important'])
                 ->mapWithKeys(fn ($key) => [$key => $this->filtered($user, $key)->count()]),
@@ -96,10 +96,7 @@ class NotificationController extends Controller
     {
         return [
             'unread_count' => $user->unreadNotifications()->count(),
-            'items' => $user->notifications()
-                ->take(static::FEED_LIMIT)
-                ->get()
-                ->map(fn ($n) => AuditActivity::present($n)),
+            'items' => AuditActivity::presentAll($user->notifications()->take(static::FEED_LIMIT)->get(), $user),
         ];
     }
 }

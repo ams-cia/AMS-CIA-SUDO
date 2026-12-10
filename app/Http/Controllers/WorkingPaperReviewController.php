@@ -12,7 +12,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 /**
- * Reviu KKP oleh Ketua Tim ala Google Docs (sama seperti review draft SPT):
+ * Tinjauan KKP oleh Ketua Tim ala Google Docs (sama seperti review draft SPT):
  * highlight potongan teks + komentar, balasan dari penyusun, dan tandai selesai.
  * Perbaikan isi dilakukan lewat form "Isi / Edit KKP"; posisi highlight disesuaikan otomatis.
  */
@@ -27,7 +27,7 @@ class WorkingPaperReviewController extends Controller
     {
         $user = $request->user();
         $paper = $workingPaper->load('engagement.spt', 'engagement.lead', 'sections');
-        abort_unless($paper->canComment($user), 403, 'Komentar reviu hanya dapat diberikan oleh Ketua Tim dan tim pemeriksaan selama KKP belum Reviewed.');
+        abort_unless($paper->canComment($user), 403, 'Komentar tinjauan hanya dapat diberikan oleh Ketua Tim dan tim pemeriksaan selama KKP belum Reviewed.');
 
         $validated = $request->validate([
             'body' => ['required', 'string', 'max:2000'],
@@ -65,7 +65,7 @@ class WorkingPaperReviewController extends Controller
         $thread = $parent ?? $comment;
         (new AuditActivity(
             'wp',
-            $parent ? 'Balasan komentar reviu KKP' : 'Komentar reviu baru pada KKP',
+            $parent ? 'Balasan komentar tinjauan KKP' : 'Komentar tinjauan baru pada KKP',
             "{$user->name} ({$paper->roleLabelFor($user)}): \"".Str::limit($comment->body, 120)."\" — {$paper->wp_code}.",
             route('working-papers.show', $paper).'#comment-'.$thread->id,
             important: ! $parent && $paper->canReview($user),
@@ -93,7 +93,7 @@ class WorkingPaperReviewController extends Controller
         if ($resolving) {
             (new AuditActivity(
                 'wp',
-                'Komentar reviu KKP ditandai selesai',
+                'Komentar tinjauan KKP ditandai selesai',
                 "{$user->name} menandai komentar \"".Str::limit($comment->body, 80)."\" pada {$workingPaper->wp_code} sebagai selesai.",
                 route('working-papers.show', $workingPaper).'#comment-'.$comment->id,
             ))->sendTo($comment->user);
@@ -167,8 +167,10 @@ class WorkingPaperReviewController extends Controller
                 'resolved' => $c->resolved_at !== null,
                 'resolved_by' => $c->resolver?->name,
                 'resolved_time' => $c->resolved_at?->locale('id')->diffForHumans(),
-                'can_resolve' => $canComment,
-                'can_delete' => $canDelete($c),
+                // Log edit Ketua Tim dari mode review (kind = edit): tampil di panel, bukan komentar
+                'kind' => $c->kind ?? 'comment',
+                'can_resolve' => $canComment && $c->kind !== 'edit',
+                'can_delete' => $c->kind !== 'edit' && $canDelete($c),
                 'replies' => $c->replies->map(fn (WorkingPaperComment $r) => [
                     'id' => $r->id,
                     'body' => $r->body,

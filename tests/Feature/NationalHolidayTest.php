@@ -117,6 +117,6 @@ class NationalHolidayTest extends TestCase
     {
         $html = $this->actingAs(User::factory()->create())->get(route('calendar.index'))->assertOk()->getContent();
 
-        $this->assertGreaterThan(strpos($html, '</i> Notifications'), strpos($html, '</i> Kalender Kerja'));
+        $this->assertGreaterThan(strpos($html, '<span class="sb-label">Notifications'), strpos($html, '<span class="sb-label">Kalender Kerja'));
     }
 }

@@ -13,6 +13,11 @@
         :description="$document->category . ' — ' . $meta['hint'] . ' · Related Audit: ' . $document->related_label"
     >
         <x-slot name="actions">
+            @if ($document->editor_kind !== 'none')
+                <a href="{{ route('documents.open', $document) }}" class="px-4 py-2 bg-white hover:bg-emerald-50 text-citilinkDarkGreen text-xs font-black rounded-xl shadow-md transition flex items-center gap-1.5">
+                    <i class="fa-regular fa-folder-open"></i> {{ $document->canEditContent(auth()->user()) ? 'Buka & Edit' : 'Buka' }}
+                </a>
+            @endif
             <a href="{{ route('documents.download', $document) }}" class="px-4 py-2 bg-citilinkGreen hover:bg-emerald-400 text-citilinkDarkGreen text-xs font-black rounded-xl shadow-md transition flex items-center gap-1.5">
                 <i class="fa-solid fa-arrow-down"></i> Download
             </a>
@@ -52,8 +57,8 @@
             @else
                 <div class="py-20 text-center">
                     <i class="fa-regular fa-file-lines text-5xl text-gray-300"></i>
-                    <p class="text-sm font-semibold text-gray-700 mt-3">Pratinjau tidak tersedia untuk file {{ strtoupper($document->extension) }}</p>
-                    <p class="text-xs text-gray-500 mt-1">Unduh dokumen untuk membukanya.</p>
+                    <p class="text-sm font-semibold text-gray-700 mt-3">{{ in_array($document->editor_kind, ['sheet', 'word'], true) ? 'File '.strtoupper($document->extension).' dapat dibuka di AMS' : 'Pratinjau tidak tersedia untuk file '.strtoupper($document->extension) }}</p>
+                    <p class="text-xs text-gray-500 mt-1">{{ in_array($document->editor_kind, ['sheet', 'word'], true) ? 'Klik Buka di bagian atas, atau unduh dokumennya.' : 'Unduh dokumen untuk membukanya.' }}</p>
                     <a href="{{ route('documents.download', $document) }}" class="mt-4 inline-flex px-4 py-2 bg-citilinkDarkGreen hover:bg-emerald-800 text-white text-xs font-bold rounded-lg items-center gap-2">
                         <i class="fa-solid fa-arrow-down"></i> Download {{ $document->file_name }}
                     </a>
@@ -83,10 +88,10 @@
                         <a href="{{ route('documents.edit', $document) }}" class="px-3 py-1.5 bg-white border border-gray-200 hover:border-citilinkGreen text-gray-700 text-xs font-bold rounded-lg inline-flex items-center gap-1.5">
                             <i class="fa-solid fa-pen"></i> Edit
                         </a>
-                        <form method="POST" action="{{ route('documents.destroy', $document) }}" onsubmit="return confirm('Hapus dokumen {{ $document->version }} ini?')">
+                        <form method="POST" action="{{ route('documents.destroy', $document) }}" data-confirm="Pindahkan dokumen {{ $document->version }} ini ke Trash?">
                             @csrf @method('DELETE')
                             <button class="px-3 py-1.5 bg-white border border-gray-200 hover:border-red-300 text-red-600 text-xs font-bold rounded-lg inline-flex items-center gap-1.5">
-                                <i class="fa-regular fa-trash-can"></i> Hapus
+                                <i class="fa-regular fa-trash-can"></i> Buang ke Trash
                             </button>
                         </form>
                     </div>
@@ -99,10 +104,10 @@
                 @foreach (array_filter([
                     ['Audit Engagement', $document->engagement?->engagement_code, $document->engagement?->title, $document->engagement ? route('audit-engagements.show', $document->engagement) : null],
                     ['Annual Audit', $document->auditPlan?->nomor_pkpt, $document->auditPlan?->title, $document->auditPlan ? route('audit-plans.show', $document->auditPlan) : null],
-                    ['Temuan (DTS)', $document->finding?->nomor_dts, $document->finding?->title, $document->finding ? route('findings.show', $document->finding) : null],
+                    ['Temuan (DTS)', $document->finding?->nomor_dts, $document->finding?->title, $canOpenFinding ? route('findings.show', $document->finding) : null],
                     ['Rekomendasi', $document->recommendation?->rec_code, $document->recommendation?->recommendation, $document->recommendation ? route('recommendations.show', $document->recommendation) : null],
                 ], fn ($row) => $row[1]) as [$label, $code, $name, $url])
-                    <a href="{{ $url }}" class="block hover:underline">
+                    <a @if ($url) href="{{ $url }}" @endif class="block {{ $url ? 'hover:underline' : '' }}">
                         <span class="text-[10px] text-gray-400">{{ $label }}</span>
                         <span class="block font-mono text-xs font-bold text-citilinkDarkGreen">{{ $code }}</span>
                         <span class="block text-xs text-gray-700 line-clamp-2">{{ $name }}</span>

@@ -37,7 +37,8 @@ function handleProfileSubmit(e) {
     }
 
     btn.disabled = true;
-    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-xs"></i> Menyimpan...';
+    const uploadingPhoto = document.getElementById('profilePhotoInput').files.length > 0;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-xs"></i> ' + (uploadingPhoto ? 'Mengunggah foto...' : 'Menyimpan...');
     msg.classList.add('hidden');
 
     const formData = new FormData();
@@ -179,7 +180,7 @@ document.getElementById('profilePhotoInput')?.addEventListener('change', functio
     const file = this.files[0];
     if (!file) return;
     if (file.size > 2 * 1024 * 1024) {
-        alert('Ukuran foto maksimal 2 MB.');
+        window.amsAlert('Ukuran foto maksimal 2 MB. Silakan pilih foto lain.', { title: 'Foto terlalu besar', tone: 'warning', okLabel: 'Mengerti' });
         this.value = '';
         return;
     }

@@ -10,7 +10,7 @@
             size: A4;
             margin: {{ $spt->hasOfficialLayout() ? '0' : '20mm 15mm 20mm 15mm' }};
         }
-        .spt-print-sheet { width: 210mm; margin: 0 auto; box-shadow: 0 10px 30px rgba(0,0,0,.15); }
+        .spt-print-sheet { width: {{ $spt->hasOfficialLayout() ? 'max-content' : '210mm' }}; margin: 0 auto; box-shadow: 0 10px 30px rgba(0,0,0,.15); }
         @media print {
             .spt-print-sheet { box-shadow: none; margin: 0; }
             body:has(.spt-print-sheet) { padding: 0 !important; background: #fff !important; }
@@ -30,7 +30,7 @@
         }
     </style>
 </head>
-<body class="bg-gray-100 font-serif leading-relaxed text-gray-900 p-6 min-h-screen" onload="window.print()">
+<body class="bg-gray-100 font-serif leading-relaxed text-gray-900 p-6 min-h-screen" onload="amsPrintWhenReady()">
 
     <!-- Print Control Bar (Hidden on print) -->
     <div class="no-print max-w-4xl mx-auto mb-6 flex justify-between items-center bg-white p-4 rounded-xl shadow border border-gray-200">
@@ -50,10 +50,21 @@
 
     @if ($spt->hasOfficialLayout())
         <div class="spt-print-sheet">
-            @include('spt.documents.official', ['interactive' => false])
+            @include('spt.documents.official', ['interactive' => false, 'paginate' => true])
         </div>
     @else
         @include('spt.documents.legacy-print')
     @endif
+    <script>
+        // Format hasil menu Perubahan Format Surat dibagi per halaman dahulu (resources/js/doc-paginate.js), maksimal menunggu 20 detik
+        function amsPrintWhenReady() {
+            const started = Date.now();
+            (function check() {
+                const doc = document.querySelector('[data-fmt-document]');
+                if (doc && !doc.classList.contains('spt-paginated') && Date.now() - started < 20000) return setTimeout(check, 200);
+                window.print();
+            })();
+        }
+    </script>
 </body>
 </html>

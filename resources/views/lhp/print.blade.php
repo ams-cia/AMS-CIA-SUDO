@@ -5,6 +5,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ $lhp->nomor_lhp }} — {{ $lhp->judul_lhp }}</title>
+    {{-- pdf.js (via app.js) untuk menampilkan & mencetak SPT bertanda tangan pada Lampiran --}}
+    @vite(['resources/js/app.js'])
     <style>
         html, body { margin: 0; padding: 0; background: #e5e7eb; }
         table { border-spacing: 0; }
@@ -22,10 +24,25 @@
 <body>
     <div class="lhp-toolbar">
         <a href="{{ route('lhps.show', $lhp) }}">&larr; Kembali</a>
-        <button type="button" onclick="window.print()">Cetak / Simpan PDF</button>
+        <button type="button" onclick="amsPrintWhenReady(this)">Cetak / Simpan PDF</button>
     </div>
     <div class="lhp-wrap">
         @include('lhp.document')
     </div>
+    <script>
+        // Cetak setelah dokumen selesai dibagi per halaman A4 (lampiran PDF sudah digambar), maksimal menunggu 20 detik
+        function amsPrintWhenReady(button) {
+            const started = Date.now();
+            const label = button.textContent;
+            (function check() {
+                if (!document.querySelector('[data-lhp-document].lhp-paginated') && Date.now() - started < 20000) {
+                    button.textContent = 'Menyiapkan halaman…';
+                    return setTimeout(check, 300);
+                }
+                button.textContent = label;
+                window.print();
+            })();
+        }
+    </script>
 </body>
 </html>

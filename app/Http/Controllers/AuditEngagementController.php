@@ -13,7 +13,6 @@ use App\Services\CalendarNotAvailableException;
 use App\Services\WorkDayCalculator;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
@@ -54,6 +53,8 @@ class AuditEngagementController extends Controller
     public function update(Request $request, AuditEngagement $auditEngagement): RedirectResponse
     {
         $auditEngagement->update($this->validated($request, $auditEngagement));
+        // Tahap tidak diubah manual; disinkronkan ulang (mis. SPT engagement diganti ke SPT yang sudah disetujui)
+        $auditEngagement->syncStage();
 
         return redirect()->route('audit-engagements.show', $auditEngagement)
             ->with('status', "Audit Engagement {$auditEngagement->engagement_code} berhasil diperbarui.");
@@ -151,7 +152,6 @@ class AuditEngagementController extends Controller
             'lead_auditor_id' => ['required', 'exists:users,id'],
             'start_date' => ['required', 'date'],
             'end_date' => ['nullable', 'date', 'after_or_equal:start_date'],
-            'current_stage' => ['required', Rule::in(AuditEngagement::stageOptions())],
             'objective' => ['nullable', 'string', 'max:5000'],
             'notes' => ['nullable', 'string', 'max:5000'],
         ], [
@@ -204,29 +204,5 @@ class AuditEngagementController extends Controller
             'procedureStats' => $procedureStats,
             'paperStats' => $paperStats,
         ]);
-    }
-
-    /** Pindahkan engagement ke tahap lain pada lifecycle. */
-    public function updateStage(Request $request, AuditEngagement $auditEngagement): RedirectResponse
-    {
-        $validated = $request->validate([
-            'current_stage' => ['required', Rule::in(AuditEngagement::stageOptions())],
-        ]);
-
-        $from = $auditEngagement->current_stage;
-        $auditEngagement->update($validated);
-
-        if ($from !== $auditEngagement->current_stage) {
-            $auditEngagement->loadMissing(['lead', 'spt.penyelia', 'spt.penanggungjawab']);
-            (new AuditActivity(
-                'engagement',
-                "Engagement masuk tahap {$auditEngagement->current_stage}",
-                "{$auditEngagement->engagement_code} — {$auditEngagement->title}: {$from} → {$auditEngagement->current_stage}.",
-                route('audit-engagements.show', $auditEngagement),
-                important: $auditEngagement->current_stage === AuditEngagement::CLOSED,
-            ))->sendTo($auditEngagement->lead, $auditEngagement->spt?->penyelia, $auditEngagement->spt?->penanggungjawab);
-        }
-
-        return back()->with('status', "Tahap {$auditEngagement->engagement_code} diperbarui: {$from} → {$auditEngagement->current_stage}.");
     }
 }

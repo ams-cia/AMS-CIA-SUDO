@@ -6,6 +6,7 @@ use App\Models\AuditPlan;
 use App\Models\Department;
 use App\Models\User;
 use App\Notifications\AuditActivity;
+use App\Support\AuditPlanTimeline;
 use App\Support\AuditTrail;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -61,6 +62,9 @@ class AuditPlanController extends Controller
             'inProgressCount' => (int) ($countByStatus['In Progress'] ?? 0),
             'completedCount' => (int) ($countByStatus['Completed'] ?? 0),
             'plannedCount' => (int) ($countByStatus['Planned'] ?? 0),
+            // Rata-rata progress (angka sama dengan kolom Progress) untuk tahun yang dipilih
+            'avgProgress' => (int) round(AuditPlan::with('engagements')->when($year, fn ($query) => $query->where('fiscal_year', $year))
+                ->get()->avg(fn (AuditPlan $plan) => $plan->display_progress) ?? 0),
             // Tautan langsung (?detail=ID) membuka side panel; &edit=1 langsung ke mode ubah
             'openDetailId' => ctype_digit((string) $request->query('detail')) ? (int) $request->query('detail') : null,
             'openInEditMode' => $request->boolean('edit')
@@ -76,7 +80,7 @@ class AuditPlanController extends Controller
 
     /**
      * Tahun daftar Annual Audit: ?year=all = semua tahun (null); ?year=YYYY bila ada datanya;
-     * tanpa pilihan = tahun Annual Audit yang dibuka lewat ?detail=ID, selain itu tahun terbaru.
+     * tanpa pilihan = tahun Annual Audit yang dibuka lewat ?detail=ID, selain itu Semua Tahun (urut tahun terbaru di atas).
      *
      * @param  Collection<int, int>  $years
      */
@@ -94,7 +98,27 @@ class AuditPlanController extends Controller
             return (int) $detailYear;
         }
 
-        return $years->first();
+        return null;
+    }
+
+    /**
+     * Progress Audit: timeline Annual Audit per tahun (batang jadwal, terlambat, perkiraan; rincian SPT, Engagement, KKP, DTS,
+     * dan Laporan Audit) beserta panel Tim & Group Divisi.
+     * Tanpa pilihan tahun = tahun terbaru yang ada datanya; ?year=all = Semua Tahun.
+     */
+    public function charter(Request $request): View
+    {
+        $years = AuditPlan::query()->distinct()->orderByDesc('fiscal_year')->pluck('fiscal_year')->map(fn ($year) => (int) $year);
+        $year = $this->selectedYear($request, $years);
+        if ($year === null && (string) $request->query('year') !== self::ALL_YEARS) {
+            $year = $years->first();
+        }
+
+        $plans = AuditPlan::with(AuditPlanTimeline::relations())
+            ->when($year, fn ($query) => $query->where('fiscal_year', $year))
+            ->orderByDesc('fiscal_year')->orderBy('nomor_pkpt')->get();
+
+        return view('audit-plan.charter', ['years' => $years, 'year' => $year, 'timeline' => AuditPlanTimeline::build($plans, $request->user())]);
     }
 
     public function create(Request $request): View
@@ -157,7 +181,9 @@ class AuditPlanController extends Controller
 
         $auditPlan->update($validated);
 
-        if ((int) $auditPlan->penanggungjawab_id !== (int) $previousPenanggungjawab) {
+        // Penanggungjawab diberi tahu bila baru ditetapkan, atau bila Penyelia dikosongkan (Belum ditetapkan) agar ia memilihnya
+        $penyeliaCleared = $previousPenyelia && ! $auditPlan->penyelia_id;
+        if ((int) $auditPlan->penanggungjawab_id !== (int) $previousPenanggungjawab || $penyeliaCleared) {
             $this->notifyPenanggungjawab($auditPlan, $request->user());
         }
 
@@ -201,7 +227,7 @@ class AuditPlanController extends Controller
         $auditPlan->delete();
         AuditTrail::record('audit_plan.deleted', $auditPlan, ['audit_id' => $auditPlan->nomor_pkpt, 'title' => $auditPlan->title]);
 
-        // Tetap di tahun yang sama; bila tahun itu sudah kosong, daftar kembali ke tahun terbaru
+        // Tetap di tahun yang sama; bila tahun itu sudah kosong, daftar kembali ke Semua Tahun
         return redirect()->route('audit-plans.index', ['year' => $auditPlan->fiscal_year])->with('status', "Annual Audit {$auditPlan->nomor_pkpt} dihapus.");
     }
 
@@ -324,16 +350,21 @@ class AuditPlanController extends Controller
     /** Penanggungjawab yang baru ditetapkan diberi tahu agar menetapkan Penyelia (kecuali ia sendiri yang menetapkan). */
     private function notifyPenanggungjawab(AuditPlan $auditPlan, User $actor): void
     {
-        $auditPlan->load('penanggungjawab');
+        $auditPlan->load('penanggungjawab', 'penyelia');
         if (! $auditPlan->penanggungjawab || $auditPlan->penanggungjawab->is($actor)) {
             return;
         }
 
+        // Penyelia Belum ditetapkan: Penanggungjawab diminta memilih Penyelia Annual Audit ini
+        [$title, $message] = $auditPlan->penyelia_id
+            ? ['Anda ditetapkan sebagai Penanggungjawab Annual Audit', "{$auditPlan->nomor_pkpt} — {$auditPlan->title}. Penyelia: {$auditPlan->penyelia?->name}."]
+            : ['Pilih Penyelia Annual Audit', "{$auditPlan->nomor_pkpt} — {$auditPlan->title}: Penyelia belum ditetapkan. Anda Penanggungjawab-nya — pilih Penyelia lewat Edit Plan pada Annual Audit."];
+
         (new AuditActivity(
             'spt',
-            'Anda ditetapkan sebagai Penanggungjawab Annual Audit',
-            "{$auditPlan->nomor_pkpt} — {$auditPlan->title}. Tetapkan Penyelia lewat Edit Plan pada Annual Audit.",
-            route('audit-plans.index', ['detail' => $auditPlan->id]),
+            $title,
+            $message,
+            route('audit-plans.index', ['detail' => $auditPlan->id, 'edit' => 1]),
             important: true,
         ))->sendTo($auditPlan->penanggungjawab);
     }

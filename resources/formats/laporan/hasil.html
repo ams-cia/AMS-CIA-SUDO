@@ -1,0 +1,21 @@
+<div class="lhp-h1"><span>II.</span><span>HASIL PEMERIKSAAN</span></div>
+<div class="lhp-h2">A. PENDAHULUAN</div>
+<div class="lhp-h3">1. Dasar Pemeriksaan</div>
+<div class="lhp-in2">{{dasar_pemeriksaan}}</div>
+<div class="lhp-h3">2. Latar Belakang Pemeriksaan</div>
+<div class="lhp-in2">{{latar_belakang}}</div>
+<div class="lhp-h3">3. Tujuan Pemeriksaan</div>
+<div class="lhp-in2">{{tujuan_pemeriksaan}}</div>
+<div class="lhp-h3">4. Ruang Lingkup Pemeriksaan</div>
+<div class="lhp-in2">{{ruang_lingkup}}</div>
+<div class="lhp-h3">5. Metodologi Pemeriksaan</div>
+<div class="lhp-in2">{{metodologi}}</div>
+<div class="lhp-h2 lhp-break">B. URAIAN HASIL PEMERIKSAAN</div>
+<div class="lhp-in-b">{{pengantar_uraian}}</div>
+<div data-repeat="uraian"><div class="lhp-h3">{{uraian.nomor}}. {{uraian.judul}}</div><div class="lhp-in2">{{uraian.isi}}</div></div>
+<p class="lhp-empty lhp-in-b" data-unless="uraian">Uraian hasil pemeriksaan belum diisi.</p>
+<div class="lhp-h2 lhp-break">C. LAMPIRAN</div>
+<div class="lhp-h3" style="margin-top: 0">1. Surat Tugas</div>
+<div class="lhp-frame lhp-in-b">{{lampiran_spt}}</div>
+<div class="lhp-h3 lhp-break" data-if="lampiran_surat_kuasa">2. Surat Kuasa</div>
+<div class="lhp-frame lhp-in-b" data-if="lampiran_surat_kuasa">{{lampiran_surat_kuasa}}</div>

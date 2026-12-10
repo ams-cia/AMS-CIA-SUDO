@@ -5,10 +5,18 @@
 
     $section  : kunci Finding::ATTACHMENT_SECTIONS
     $existing : lampiran tersimpan untuk bagian ini (Collection<AuditDocument>)
+    $prefix   : (opsional) awalan nama input bila satu form memuat banyak temuan, mis. findings[12]
+                → findings[12][attachments][kondisi][] dan findings[12][remove_attachments][]
 --}}
 @use('App\Models\AuditDocument')
 @php
     $existing = $existing ?? collect();
+    $prefix = $prefix ?? '';
+    $inputName = $prefix ? "{$prefix}[attachments][{$section}][]" : "attachments[{$section}][]";
+    $removeName = $prefix ? "{$prefix}[remove_attachments][]" : 'remove_attachments[]';
+    // findings[12] → findings.12.remove_attachments (old input setelah validasi gagal)
+    $oldRemove = $prefix ? str_replace(['[', ']'], ['.', ''], $prefix).'.remove_attachments' : 'remove_attachments';
+    $pickerId = 'attachments-'.($prefix ? preg_replace('/\D/', '', $prefix).'-' : '').$section;
     $label = \App\Models\Finding::ATTACHMENT_SECTIONS[$section]['label'];
     $saved = $existing->map(fn ($d) => [
         'id' => (string) $d->id,
@@ -17,9 +25,9 @@
         'url' => route('documents.download', $d),
     ])->values();
 @endphp
-<div x-data="attachmentField(@js($saved), @js(array_map('strval', (array) old('remove_attachments', []))))" class="mt-2">
-    <input x-ref="input" type="file" name="attachments[{{ $section }}][]" multiple class="hidden">
-    <input x-ref="picker" id="attachments-{{ $section }}" type="file" multiple class="sr-only"
+<div x-data="attachmentField(@js($saved), @js(array_map('strval', (array) old($oldRemove, []))))" class="mt-2">
+    <input x-ref="input" type="file" name="{{ $inputName }}" multiple class="hidden">
+    <input x-ref="picker" id="{{ $pickerId }}" type="file" multiple class="sr-only"
         accept="{{ collect(AuditDocument::FILE_TYPES)->map(fn ($t) => '.'.$t)->implode(',') }}"
         @change="add($event.target.files); $event.target.value = ''">
 
@@ -44,7 +52,7 @@
                 <a :href="doc.url" class="min-w-0 flex-1 truncate font-medium hover:underline" :class="removed.includes(doc.id) ? 'line-through text-gray-400' : 'text-gray-800'" x-text="doc.name"></a>
                 <span class="text-[10px] text-gray-400 whitespace-nowrap" x-text="removed.includes(doc.id) ? 'dihapus saat disimpan' : doc.size + ' · tersimpan'"></span>
                 <template x-if="removed.includes(doc.id)">
-                    <input type="hidden" name="remove_attachments[]" :value="doc.id">
+                    <input type="hidden" name="{{ $removeName }}" :value="doc.id">
                 </template>
                 <button type="button" @click="toggle(doc.id)" class="px-1.5 text-gray-400 hover:text-red-600"
                     :title="removed.includes(doc.id) ? 'Batalkan hapus' : 'Hapus file'">

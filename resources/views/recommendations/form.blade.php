@@ -1,10 +1,10 @@
 @use('App\Models\Recommendation')
-<x-app-layout>
+<x-app-layout form3d>
     @php
         $editing = $recommendation->exists;
         $inputClass = 'w-full border-gray-300 rounded-lg shadow-sm text-sm focus:border-citilinkGreen focus:ring-citilinkGreen';
         $levelClasses = [
-            'Critical' => 'border-red-500 bg-red-50 text-red-700',
+            'Extreme' => 'border-red-500 bg-red-50 text-red-700',
             'High' => 'border-orange-400 bg-orange-50 text-orange-700',
             'Medium' => 'border-amber-400 bg-amber-50 text-amber-800',
             'Low' => 'border-green-500 bg-green-50 text-green-700',
@@ -14,7 +14,7 @@
             'title' => $f->title,
             'department' => $f->department->name ?? '-',
             'risk' => Recommendation::SEVERITY_MAP[$f->severity] ?? 'Medium',
-            'recommendation' => $f->rekomendasi,
+            'recommendation' => $f->plainText('rekomendasi'),
             'target' => $f->target_selesai?->toDateString(),
             'pic' => $f->pic ?: ($f->department->position ?? 'Pimpinan '.($f->department->name ?? 'Group Divisi')),
             'status' => $f->status,
@@ -62,8 +62,8 @@
         <div class="bg-white rounded-xl border border-gray-200 shadow-sm py-14 text-center">
             <i class="fa-solid fa-magnifying-glass-chart text-3xl text-gray-300 mb-3 block"></i>
             <p class="text-sm font-bold text-gray-700">Belum ada Daftar Temuan Sementara</p>
-            <p class="text-xs text-gray-500 mt-1">Rekomendasi disusun atas temuan audit (DTS). Catat temuan terlebih dahulu.</p>
-            <a href="{{ route('findings.create') }}" class="mt-3 inline-block text-xs font-bold text-citilinkDarkGreen hover:underline">+ Catat Temuan (DTS)</a>
+            <p class="text-xs text-gray-500 mt-1">Rekomendasi disusun atas temuan audit (DTS). DTS terbentuk otomatis dari Judul KKP yang memuat temuan.</p>
+            <a href="{{ route('working-papers.index') }}" class="mt-3 inline-block text-xs font-bold text-citilinkDarkGreen hover:underline">Buka Kertas Kerja Pemeriksaan (KKP)</a>
         </div>
     @else
         <form method="POST" action="{{ $editing ? route('recommendations.update', $recommendation) : route('recommendations.store') }}"

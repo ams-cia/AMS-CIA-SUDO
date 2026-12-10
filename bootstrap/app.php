@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\EnsureNamedOnSpt;
 use App\Http\Middleware\EnsurePasswordLoginEnabled;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -15,6 +16,8 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Audit Program, KKP, DTS, Laporan: hanya nama di SPT & Super Admin (seluruh rute web)
+        $middleware->web(append: [EnsureNamedOnSpt::class]);
         $middleware->alias([
             'role' => RoleMiddleware::class,
             'permission' => PermissionMiddleware::class,

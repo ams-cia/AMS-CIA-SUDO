@@ -1,4 +1,4 @@
-<x-app-layout>
+<x-app-layout form3d>
     <x-feature-banner
         :badge="'RISK ASSESSMENT · ' . $risk->risk_code"
         icon="fa-solid fa-shield-halved"

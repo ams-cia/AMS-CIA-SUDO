@@ -86,16 +86,19 @@ class AuditTeamSyncTest extends TestCase
             'title' => 'Finance Audit', 'department_id' => $this->department->id, 'spt_id' => $this->spt->id,
             'lead_auditor_id' => $this->ketua->id, 'start_date' => '2026-01-16', 'end_date' => '2026-05-29', 'current_stage' => 'DTS',
         ]);
+        // DTS terbentuk dari Judul KKP; penyusunnya diubah lewat Edit DTS
+        $finding = $this->kkpFinding($engagement);
         $payload = [
-            'audit_engagement_id' => $engagement->id, 'department_id' => $this->department->id, 'title' => 'Temuan', 'classification' => 'Administrasi',
+            'department_id' => $this->department->id, 'title' => 'Temuan', 'classification' => 'People',
             'severity' => 'HIGH', 'pic' => 'Controller', 'kondisi' => 'K', 'kriteria' => 'K', 'sebab' => 'S', 'akibat' => 'A', 'rekomendasi' => 'R',
         ];
 
-        $admin = $this->admin();
+        $admin = $this->superAdmin();
 
-        $this->actingAs($admin)->post(route('findings.store'), $payload + ['assigned_to' => $this->outsider->id])
+        $this->actingAs($admin)->put(route('findings.update', $finding), $payload + ['assigned_to' => $this->outsider->id])
             ->assertSessionHasErrors('assigned_to');
-        $this->actingAs($admin)->post(route('findings.store'), $payload + ['assigned_to' => $this->anggota->id])
+        $this->actingAs($admin)->put(route('findings.update', $finding), $payload + ['assigned_to' => $this->anggota->id])
             ->assertRedirect();
+        $this->assertSame($this->anggota->id, $finding->fresh()->assigned_to);
     }
 }

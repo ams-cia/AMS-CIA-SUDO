@@ -77,15 +77,25 @@ document.addEventListener('DOMContentLoaded', function () {
             url: '{{ route("findings.index") }}',
             keywords: ['dts', 'temuan', 'findings', 'temuan audit', 'derajat risiko', 'high risk', 'medium risk', 'low risk', 'kondisi', 'kriteria', 'sebab', 'akibat', 'risiko']
         },
-        // 7b. Audit Bank
+        // 7b. Bank Temuan (tab menu DTS)
+        {
+            title: 'Bank Temuan',
+            category: 'Hasil Examination',
+            desc: 'Bank data temuan lintas engagement per direktorat, divisi, klasifikasi, & audit funding',
+            icon: 'fa-magnifying-glass-chart',
+            color: 'text-orange-700 bg-orange-100',
+            url: '{{ route("findings.bank") }}',
+            keywords: ['bank temuan', 'bank data', 'referensi temuan', 'klasifikasi temuan', 'direktorat', 'divisi', 'audit funding', 'temuan berulang']
+        },
+        // 7c. Audit Bank
         {
             title: 'Audit Bank',
             category: 'Hasil Examination',
-            desc: 'Bank data temuan lintas engagement per direktorat, divisi, klasifikasi, & audit funding',
+            desc: 'Repositori dokumen audit historis per SPT: KKP, DTS, LHP, Exsum, MTL, BATL & Data Pendukung',
             icon: 'fa-building-columns',
             color: 'text-sky-700 bg-sky-100',
             url: '{{ route("audit-bank.index") }}',
-            keywords: ['audit bank', 'bank temuan', 'bank data', 'referensi temuan', 'klasifikasi temuan', 'direktorat', 'divisi', 'audit funding', 'temuan berulang']
+            keywords: ['audit bank', 'arsip', 'repositori', 'dokumen audit', 'dokumen historis', 'spt', 'sop', 'manual', 'data pendukung', 'exsum', 'batl', 'kelengkapan dokumen']
         },
         // 8. MTL / Monitoring Tindak Lanjut
         {
@@ -369,7 +379,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         // Keyboard shortcut Ctrl + K / Cmd + K
         document.addEventListener('keydown', function (e) {
-            if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+            if ((e.ctrlKey || e.metaKey) && e.key === 'k' && !document.querySelector('[data-doc-editor]')) { // di editor file, Ctrl+K = tautan
                 e.preventDefault();
                 searchInput.focus();
                 if (searchInput.value.trim().length > 0) {

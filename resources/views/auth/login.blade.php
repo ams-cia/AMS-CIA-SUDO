@@ -46,19 +46,20 @@
                 </div>
 
                 <div>
-                    <div class="flex justify-between items-center mb-1">
-                        <label for="password" class="block text-xs font-semibold text-gray-700">Password</label>
-                        <a class="text-[10px] text-citilinkGreen hover:text-white font-semibold transition" href="{{ route('password.request') }}">Lupa password?</a>
-                    </div>
+                    <label for="password" class="block mb-1 text-xs font-semibold text-gray-700">Password</label>
                     <input id="password" type="password" name="password" required autocomplete="current-password"
                         class="block w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm shadow-sm bg-white focus:border-citilinkDarkGreen focus:ring-citilinkGreen">
                     <x-input-error :messages="$errors->get('password')" class="mt-2" />
                 </div>
 
-                <label for="remember_me" class="flex items-center cursor-pointer">
-                    <input id="remember_me" type="checkbox" name="remember" class="rounded border-gray-300 text-citilinkDarkGreen shadow-sm focus:ring-citilinkGreen w-4 h-4">
-                    <span class="ml-2 text-xs text-white/90">Ingat saya</span>
-                </label>
+                {{-- Ingat saya (kiri) & Lupa password (kanan) sebaris di bawah isian Password --}}
+                <div class="flex items-center justify-between gap-3">
+                    <label for="remember_me" class="flex items-center cursor-pointer">
+                        <input id="remember_me" type="checkbox" name="remember" class="rounded border-gray-300 text-citilinkDarkGreen shadow-sm focus:ring-citilinkGreen w-4 h-4">
+                        <span class="ml-2 text-xs text-white/90">Ingat saya</span>
+                    </label>
+                    <a class="text-xs text-citilinkGreen hover:text-white font-semibold transition" href="{{ route('password.request') }}">Lupa password?</a>
+                </div>
 
                 <button type="submit" class="w-full rounded-lg bg-citilinkDarkGreen hover:bg-[#004a40] px-4 py-2.5 text-sm font-semibold text-white shadow-md transition">
                     Masuk

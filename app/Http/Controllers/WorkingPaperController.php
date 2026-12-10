@@ -4,13 +4,16 @@ namespace App\Http\Controllers;
 
 use App\Models\AuditEngagement;
 use App\Models\AuditProcedure;
+use App\Models\Finding;
 use App\Models\User;
 use App\Models\WorkingPaper;
 use App\Models\WorkingPaperAttachment;
+use App\Models\WorkingPaperComment;
 use App\Models\WorkingPaperSection;
 use App\Notifications\AuditActivity;
-use App\Services\Summary\KkpSectionSummarizer;
+use App\Support\KkpDtsSync;
 use App\Support\RichText;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -39,7 +42,21 @@ class WorkingPaperController extends Controller
 
     public function index(Request $request): View
     {
-        $papers = WorkingPaper::with(['engagement', 'preparer', 'reviewer', 'ketuaTim', 'sections.preparer', 'attachments'])->orderBy('wp_code')->get();
+        $user = $request->user();
+        $papers = WorkingPaper::with(['engagement.procedures', 'engagement.spt.anggotaTim', 'engagement.spt.auditPlan', 'preparer', 'reviewer', 'ketuaTim', 'sections.preparer', 'attachments'])->visibleTo($user)->orderBy('wp_code')->get();
+        // KKP dari SPT tempat user terlibat (peran SPT, penyusun Judul KKP, atau Ketua Tim KKP) paling atas,
+        // lalu tahun terbaru (kode KKP-<tahun>-<nomor>), nomor terbaru di atas
+        $meta = $papers->mapWithKeys(function (WorkingPaper $p) use ($user) {
+            $roles = array_values(array_diff($p->engagement?->spt ? $p->engagement->spt->rolesOf($user) : [], ['Pembuat SPT']));
+            if ($roles === [] && ($p->sections->contains('prepared_by', $user->id) || (int) $p->prepared_by === (int) $user->id || $p->canReview($user))) {
+                $roles[] = $p->canReview($user) ? 'Ketua Tim' : 'Penyusun';
+            }
+            $year = preg_match('/^KKP-(\d{4})-/', (string) $p->wp_code, $m) ? (int) $m[1] : (int) ($p->prepared_date?->year ?? 0);
+
+            return [$p->id => ['roles' => $roles, 'year' => $year]];
+        });
+        $papers = $papers->sort(fn (WorkingPaper $a, WorkingPaper $b) => [$meta[$a->id]['roles'] === [], $meta[$b->id]['year'], $b->wp_code]
+            <=> [$meta[$b->id]['roles'] === [], $meta[$a->id]['year'], $a->wp_code])->values();
 
         $counts = array_fill_keys(array_keys(WorkingPaper::STATUSES), 0);
         foreach ($papers as $paper) {
@@ -49,22 +66,43 @@ class WorkingPaperController extends Controller
         return view('working-papers.index', [
             'counts' => $counts,
             'total' => $papers->count(),
-            'engagements' => AuditEngagement::orderBy('engagement_code')->get(['id', 'engagement_code']),
+            'engagements' => AuditEngagement::openTo($user)->orderBy('engagement_code')->get(['id', 'engagement_code']),
             'selectedEngagement' => (string) $request->query('engagement', ''),
-            'canCreate' => $this->creatableEngagements($request->user())->isNotEmpty(),
-            // Anggota Tim yang Audit Program-nya belum disetujui: tombol belum tampil, diberi keterangan
-            'createBlocked' => $this->waitingEngagements($request->user())->isNotEmpty(),
+            'canCreate' => $canCreate = $this->creatableEngagements($request->user())->isNotEmpty(),
+            // Tombol Buat KKP Baru tampil terkunci bila semua engagement tim sudah memiliki KKP
+            'allKkpCreated' => ! $canCreate && $this->lockedEngagements($request->user())->isNotEmpty(),
+            // Ketua Tim / Penyelia / Penanggungjawab: Audit Program Completed tetapi KKP belum dibuat Anggota Tim
+            'followUps' => $this->followUpEngagements($request->user()),
             'rows' => $papers->map(fn (WorkingPaper $p) => [
                 'id' => $p->id,
                 'code' => $p->wp_code,
-                'title' => $p->title,
-                'more_titles' => max(0, $p->sections->count() - 1),
+                'year' => (string) $meta[$p->id]['year'],
+                'roles' => $meta[$p->id]['roles'],
+                'mine' => $meta[$p->id]['roles'] !== [],
+                'spt' => $p->engagement?->spt?->nomor_surat,
+                // Progres persetujuan per Judul KKP (temuan) oleh Ketua Tim
+                'sections' => [
+                    'approved' => $p->sections->where('review_status', 'approved')->count(),
+                    'submitted' => $p->sections->where('review_status', 'submitted')->count(),
+                    'returned' => $p->sections->where('review_status', 'returned')->count(),
+                ],
+                // Tindakan yang ditunggu dari user login
+                'action' => match (true) {
+                    $p->canReview($user) && $p->sections->where('review_status', 'submitted')->isNotEmpty() => $p->sections->where('review_status', 'submitted')->count().' Judul KKP menunggu review Anda',
+                    $p->sections->where('review_status', 'returned')->contains('prepared_by', $user->id) => 'Judul KKP Anda dikembalikan',
+                    default => null,
+                },
+                'date_label' => $p->prepared_date->locale('id')->translatedFormat('d M Y'),
+                'status_hint' => WorkingPaper::STATUSES[$p->status] ?? null,
+                // Judul Kertas Kerja = judul (Sasaran) Audit Program engagement; KKP tanpa Audit Program memakai Judul KKP 1
+                'title' => $p->engagement?->audit_program_title ?? $p->title,
+                'kkp_titles' => max(1, $p->sections->count()),
                 'engagement_id' => (string) $p->audit_engagement_id,
                 'engagement' => $p->engagement?->engagement_code,
                 'area' => $p->area,
                 // Penyusun = seluruh "Disiapkan oleh" pada bagian KKP
                 'preparer' => $p->sections->pluck('preparer.name')->filter()->unique()->implode(', ') ?: ($p->preparer?->name ?? '-'),
-                'creator_role' => $p->creator_role ? "Dibuat {$p->creator_role}" : null,
+                'creator_role' => $p->creator_role,
                 'reviewer' => ($p->reviewer ?? $p->ketuaTim)?->name,
                 'date' => $p->prepared_date->toDateString(),
                 'file' => $p->file_extension,
@@ -77,17 +115,25 @@ class WorkingPaperController extends Controller
         ]);
     }
 
-    /** KKP dibuat oleh Anggota Tim SPT engagement, setelah Audit Program engagement itu disetujui. */
+    /** KKP dibuat oleh Anggota Tim / Ketua Tim SPT engagement, setelah Audit Program Completed; satu KKP per engagement. */
     public function create(Request $request): View
     {
-        $engagements = $this->creatableEngagements($request->user());
-        abort_if($engagements->isEmpty(), 403, $this->waitingEngagements($request->user())->isNotEmpty() ? 'KKP dapat dibuat setelah Audit Program engagement disetujui (seluruh prosedur berstatus Reviewed).' : 'KKP hanya dapat dibuat oleh Anggota Tim pada SPT engagement.');
+        $user = $request->user();
+        $engagements = $this->creatableEngagements($user);
+        abort_if($engagements->isEmpty(), 403, match (true) {
+            $this->waitingEngagements($user)->isNotEmpty() => 'KKP dapat dibuat setelah Audit Program engagement Completed (disetujui Penanggung Jawab dan AP bertanda tangan sudah diunggah).',
+            $this->lockedEngagements($user)->isNotEmpty() => 'KKP untuk engagement Anda sudah dibuat. Tambahkan Judul KKP baru melalui Isi / Edit KKP tersebut.',
+            default => 'KKP hanya dapat dibuat oleh Anggota Tim atau Ketua Tim pada SPT engagement.',
+        });
 
         return view('working-papers.form', $this->formData(new WorkingPaper([
             'audit_engagement_id' => $request->query('engagement'),
             'prepared_date' => now(),
-            'prepared_by' => $request->user()->id,
-        ]), $engagements));
+            'prepared_by' => $user->id,
+        ]), $engagements) + [
+            // Engagement tim yang KKP-nya sudah dibuat: tampil di dropdown sebagai pilihan nonaktif
+            'lockedEngagements' => $this->lockedEngagements($user),
+        ]);
     }
 
     /**
@@ -95,20 +141,23 @@ class WorkingPaperController extends Controller
      * menjadi Ketua Tim & reviewer; bila Penyelia / Anggota Tim, Ketua Tim diambil dari tim pemeriksaan.
      * "Disiapkan oleh" tiap bagian dipilih dari tim pemeriksaan.
      */
-    public function store(Request $request, KkpSectionSummarizer $summarizer): RedirectResponse
+    public function store(Request $request): RedirectResponse
     {
         $user = $request->user();
         $this->lockSections($request);
         $validated = $this->validatePaper($request);
         $engagement = AuditEngagement::with('spt.anggotaTim', 'spt.penyelia', 'spt.ketuaTim', 'lead')->findOrFail($validated['audit_engagement_id']);
 
-        // Hanya Anggota Tim SPT, setelah Audit Program disetujui
-        abort_unless($engagement->hasAnggotaTim($user), 403, 'KKP hanya dapat dibuat oleh Anggota Tim pada SPT engagement.');
-        if (! $engagement->auditProgramApproved()) {
-            throw ValidationException::withMessages(['audit_engagement_id' => 'KKP dapat dibuat setelah Audit Program engagement disetujui (seluruh prosedur berstatus Reviewed).']);
+        // Hanya Anggota Tim / Ketua Tim SPT, setelah Audit Program Completed, satu KKP per engagement
+        abort_unless(WorkingPaper::isCreatorFor($engagement, $user), 403, 'KKP hanya dapat dibuat oleh Anggota Tim atau Ketua Tim pada SPT engagement.');
+        if (! $engagement->auditProgramCompleted()) {
+            throw ValidationException::withMessages(['audit_engagement_id' => 'KKP dapat dibuat setelah Audit Program engagement Completed (disetujui Penanggung Jawab dan AP bertanda tangan sudah diunggah).']);
         }
-        $role = 'Anggota Tim';
+        if ($existing = $engagement->workingPapers()->value('wp_code')) {
+            throw ValidationException::withMessages(['audit_engagement_id' => "KKP untuk engagement {$engagement->engagement_code} sudah dibuat ({$existing}). Tambahkan Judul KKP baru melalui Isi / Edit KKP tersebut."]);
+        }
         $leaderId = WorkingPaper::teamLeaderId($engagement);
+        $role = (int) $leaderId === (int) $user->id ? 'Ketua Tim' : 'Anggota Tim';
         if (! $leaderId) {
             throw ValidationException::withMessages(['audit_engagement_id' => 'Engagement ini belum memiliki Ketua Tim (SPT / Lead Auditor), sehingga reviewer KKP tidak dapat ditentukan.']);
         }
@@ -129,12 +178,12 @@ class WorkingPaperController extends Controller
             $validated = $this->syncAttachments($request, $paper, $validated);
             $paper->fill(collect($validated)->only(WorkingPaper::RICH_FIELDS)->all())->save();
             $this->saveSections($paper, $validated['sections']);
+            // DTS terbentuk otomatis dari Judul KKP yang memuat unsur temuan (Draft DTS)
+            KkpDtsSync::syncPaper($paper, $user);
 
             return $paper;
         });
 
-        // Ringkasan otomatis tiap bagian (uraian + lampiran) dibuat setelah KKP tersimpan
-        $summarizer->refreshStale($paper, $user);
 
         if ((int) $leaderId !== (int) $user->id) {
             (new AuditActivity(
@@ -151,14 +200,16 @@ class WorkingPaperController extends Controller
 
     public function show(WorkingPaper $workingPaper): View
     {
-        $workingPaper->load(['engagement.department', 'engagement.spt', 'engagement.lead', 'procedure', 'risk', 'preparer', 'reviewer', 'ketuaTim', 'finding', 'sections.preparer', 'attachments.uploader']);
+        $workingPaper->load(['engagement.department', 'engagement.spt', 'engagement.lead', 'procedure', 'risk', 'preparer', 'reviewer', 'ketuaTim', 'finding', 'sections.preparer', 'sections.reviewer', 'sections.finding', 'attachments.uploader']);
         $user = request()->user();
 
         return view('working-papers.show', [
             'paper' => $workingPaper,
+            // "Edit di Review": isian HASIL ANALISIS yang boleh diedit Ketua Tim (Judul KKP belum disetujui)
+            'inlineKeys' => $workingPaper->inlineEditKeys($user),
             'canEdit' => $workingPaper->canEdit($user),
             'canReview' => $workingPaper->canReview($user),
-            // Reviu ala Google Docs (komponen yang sama dengan review draft SPT)
+            // Tinjauan ala Google Docs (komponen yang sama dengan review draft SPT)
             'review' => [
                 'canComment' => $workingPaper->canComment($user),
                 'canEdit' => false, // perbaikan isi lewat form "Isi / Edit KKP"
@@ -176,6 +227,85 @@ class WorkingPaperController extends Controller
     }
 
     /**
+     * Simpan HASIL ANALISIS yang diedit Ketua Tim langsung di mode review ("Edit di Review").
+     * Hanya Judul KKP yang belum disetujui; isi dibersihkan seperti form (mention lampiran dipertahankan),
+     * Draft DTS ikut tersinkron, komentar tinjauan dijangkar ulang, perubahan dicatat di panel tinjauan
+     * (kind = edit) dan diberitahukan kepada penyusun Judul KKP.
+     */
+    public function inlineUpdate(Request $request, WorkingPaper $workingPaper)
+    {
+        $user = $request->user();
+        $workingPaper->load(['sections.preparer', 'attachments', 'engagement']);
+        $allowed = $workingPaper->inlineEditKeys($user);
+        abort_if($allowed === [], 403, 'Isi KKP di mode review hanya dapat diedit oleh Ketua Tim untuk Judul KKP yang belum disetujui.');
+
+        $values = $request->validate([
+            'values' => ['required', 'array'],
+            'values.*' => ['nullable', 'string', 'max:2000000'],
+        ])['values'];
+
+        $saved = $workingPaper->attachments->keyBy('id');
+        $resolve = fn (string $ref) => ctype_digit($ref) && ($attachment = $saved->get((int) $ref))
+            ? ['id' => $attachment->id, 'name' => $attachment->file_name] : null;
+        // Mention lampiran tampil dengan URL lampiran di review: dikembalikan ke bentuk tersimpan (#lampiran-{id})
+        $attachmentUrl = preg_quote(route('working-papers.attachments.show', [$workingPaper, '__ID__']), '~');
+        $attachmentUrl = str_replace('__ID__', '(\d+)', $attachmentUrl);
+
+        $changed = [];
+        foreach ($values as $key => $html) {
+            if (! in_array($key, $allowed, true) || ! preg_match('~^s(\d+)\.([a-z_]+)$~', $key, $m)) {
+                continue;
+            }
+            $section = $workingPaper->sections->firstWhere('id', (int) $m[1]);
+            $html = preg_replace('~href="'.$attachmentUrl.'[^"]*"~', 'href="#lampiran-$1"', (string) $html);
+            $value = RichText::syncMentions(RichText::templateFont(RichText::clean($html)), $resolve);
+            if ((string) $section->{$m[2]} === (string) $value) {
+                continue;
+            }
+            $section->{$m[2]} = $value;
+            $changed[$section->id][] = WorkingPaper::ANALYSIS_SECTIONS[$m[2]];
+        }
+
+        if ($changed === []) {
+            return response()->json(['ok' => true, 'message' => 'Tidak ada perubahan isi KKP.']);
+        }
+
+        $summary = [];
+        foreach ($changed as $sectionId => $labels) {
+            $section = $workingPaper->sections->firstWhere('id', $sectionId);
+            $section->save();
+            KkpDtsSync::syncSection($section, $workingPaper, $user);
+            $summary[] = "KKP {$section->position} ({$section->title}) · ".implode(', ', $labels);
+        }
+        $workingPaper->reanchorComments();
+
+        // Log edit di panel tinjauan (bukan komentar: tidak perlu diselesaikan)
+        WorkingPaperComment::create([
+            'working_paper_id' => $workingPaper->id,
+            'user_id' => $user->id,
+            'kind' => 'edit',
+            'body' => 'Ketua Tim mengubah isi di mode review: '.implode('; ', $summary).'.',
+        ]);
+
+        // Penyusun Judul KKP yang diubah diberi tahu
+        $preparers = $workingPaper->sections->whereIn('id', array_keys($changed))->pluck('preparer')->filter()->unique('id')
+            ->reject(fn ($preparer) => (int) $preparer->id === (int) $user->id);
+        if ($preparers->isNotEmpty()) {
+            (new AuditActivity(
+                'wp',
+                'Ketua Tim mengubah isi KKP Anda',
+                "{$workingPaper->wp_code} — ".implode('; ', $summary).". Diubah oleh {$user->name} di mode review.",
+                route('working-papers.show', $workingPaper),
+            ))->sendTo(...$preparers->all());
+        }
+
+        $message = 'Perubahan isi KKP dari mode review tersimpan ('.count($changed).' Judul KKP).';
+        $request->session()->flash('status', $message);
+
+        return response()->json(['ok' => true, 'message' => $message]);
+    }
+
+    /**
      * Isi / tambah bagian KKP: seluruh tim pemeriksaan (sebelum Reviewed), atau Administrator kapan saja.
      * Bagian yang sudah disimpan hanya dapat diubah penyusunnya (lockSections).
      */
@@ -186,9 +316,10 @@ class WorkingPaperController extends Controller
         return view('working-papers.form', $this->formData($workingPaper));
     }
 
-    public function update(Request $request, WorkingPaper $workingPaper, KkpSectionSummarizer $summarizer): RedirectResponse
+    public function update(Request $request, WorkingPaper $workingPaper): RedirectResponse
     {
         abort_unless($workingPaper->canEdit($request->user()), 403);
+        abort_if($workingPaper->isViewOnlyFor($request->user()), 403, 'Penyelia hanya dapat melihat KKP; isian KKP disimpan oleh Anggota Tim atau Ketua Tim.');
 
         $locked = $this->lockSections($request, $workingPaper);
         $validated = $this->validatePaper($request, $workingPaper);
@@ -197,115 +328,133 @@ class WorkingPaperController extends Controller
         // Audit Program tidak mengosongkan isi KKP yang sudah tersimpan (KKP lama yang diisi manual)
         $validated = array_filter(WorkingPaper::programFields($workingPaper->sourceProcedures()), fn ($value) => $value !== null) + $validated;
 
-        DB::transaction(function () use ($request, &$validated, $workingPaper) {
+        $removed = [];
+        DB::transaction(function () use ($request, &$validated, &$removed, $workingPaper) {
             $validated = $this->syncAttachments($request, $workingPaper, $validated);
             $workingPaper->fill(collect($validated)->except([...self::NON_COLUMNS, 'audit_engagement_id', 'audit_procedure_id'])->all());
             $workingPaper->save();
-            $this->saveSections($workingPaper, $validated['sections']);
-            // Highlight komentar reviu mengikuti teks yang diperbaiki
+            $removed = $this->saveSections($workingPaper, $validated['sections']);
+            // Draft DTS mengikuti isi KKP; Judul KKP baru membuat KKP kembali In Progress
+            KkpDtsSync::syncPaper($workingPaper, $request->user());
+            $workingPaper->refreshStatus();
+            // Highlight komentar tinjauan mengikuti teks yang diperbaiki
             $workingPaper->reanchorComments();
         });
-        // Ringkasan otomatis dibuat ulang hanya untuk bagian yang isi / lampirannya berubah
-        $summarizer->refreshStale($workingPaper, $request->user());
 
-        return redirect()->route('working-papers.show', $workingPaper)
-            ->with('status', "Kertas kerja {$workingPaper->wp_code} diperbarui.");
-    }
-
-    /** Hapus kertas kerja (Administrator). Ditolak bila sudah dijadikan temuan. */
-    public function destroy(WorkingPaper $workingPaper): RedirectResponse
-    {
-        if ($workingPaper->finding_id) {
-            return back()->with('error', "Kertas kerja {$workingPaper->wp_code} sudah dijadikan temuan sehingga tidak dapat dihapus.");
+        // Judul KKP yang dihapus disebut pada pesan agar terlihat bahwa penghapusan sudah tersimpan
+        $message = "Kertas kerja {$workingPaper->wp_code} diperbarui.";
+        if ($removed) {
+            $message .= ' Judul KKP dihapus: '.implode(', ', array_map(fn ($title) => "\u{201C}{$title}\u{201D}", $removed)).'.';
         }
 
-        $workingPaper->delete();
+        return redirect()->route('working-papers.show', $workingPaper)->with('status', $message);
+    }
+
+    /**
+     * Hapus kertas kerja (Administrator) beserta Draft DTS yang terbentuk darinya.
+     * Ditolak bila salah satu temuannya sudah melewati Draft DTS / memiliki rekomendasi.
+     */
+    public function destroy(WorkingPaper $workingPaper): RedirectResponse
+    {
+        $sections = $workingPaper->sections()->with('finding')->get();
+        $advanced = $sections->pluck('finding')->filter()->reject(fn (Finding $finding) => KkpDtsSync::isDiscardable($finding));
+        if ($workingPaper->finding_id || $advanced->isNotEmpty()) {
+            return back()->with('error', "Kertas kerja {$workingPaper->wp_code} sudah memiliki temuan DTS yang diproses sehingga tidak dapat dihapus.");
+        }
+
+        DB::transaction(function () use ($workingPaper, $sections) {
+            $sections->each(fn (WorkingPaperSection $section) => KkpDtsSync::removeSection($section));
+            $workingPaper->delete();
+        });
 
         return redirect()->route('working-papers.index')->with('status', "Kertas kerja {$workingPaper->wp_code} dihapus.");
     }
 
     /**
-     * Alur reviu: In Progress → In Review (ajukan) → Reviewed (setujui),
-     * atau kembali ke In Progress (dikembalikan / dibuka ulang, wajib catatan).
+     * Persetujuan per Judul KKP (temuan):
+     * - submit  : penyusun mengajukan Judul KKP-nya (Draft / Dikembalikan → Menunggu approval Ketua Tim);
+     * - approve : Ketua Tim menyetujui (juga Judul KKP yang ia susun sendiri);
+     * - return  : Ketua Tim mengembalikan untuk perbaikan / membuka kembali yang sudah disetujui (wajib catatan),
+     *             selama temuan DTS-nya masih Draft DTS.
+     * Status KKP mengikuti seluruh Judul KKP-nya (WorkingPaper::refreshStatus).
      */
-    public function updateStatus(Request $request, WorkingPaper $workingPaper): RedirectResponse
+    public function reviewSection(Request $request, WorkingPaper $workingPaper, WorkingPaperSection $section): RedirectResponse
     {
-        $paper = $workingPaper->load('engagement.spt', 'engagement.lead', 'preparer', 'ketuaTim', 'sections.preparer');
+        abort_unless((int) $section->working_paper_id === (int) $workingPaper->id, 404);
+        $paper = $workingPaper->load('engagement.spt', 'engagement.lead', 'ketuaTim');
+        $section->load('preparer', 'finding');
         $user = $request->user();
-
         $validated = $request->validate([
-            'status' => ['required', Rule::in(array_keys(WorkingPaper::STATUSES))],
+            'action' => ['required', Rule::in(['submit', 'approve', 'return'])],
             'review_note' => ['nullable', 'string', 'max:2000'],
         ]);
-        $from = $paper->status;
-        $to = $validated['status'];
-
-        $allowed = ['In Progress' => ['In Review'], 'In Review' => ['Reviewed', 'In Progress'], 'Reviewed' => ['In Progress']];
-        if (! in_array($to, $allowed[$from] ?? [], true)) {
-            throw ValidationException::withMessages(['status' => "Status tidak dapat diubah dari {$from} ke {$to}."]);
-        }
-
-        // Penerima kabar hasil reviu: pembuat KKP dan seluruh penyusun bagian
-        $writers = collect([$paper->preparer])->merge($paper->sections->pluck('preparer'))
-            ->filter()->unique('id')->reject(fn (User $writer) => (int) $writer->id === (int) $user->id)->all();
-
-        if ($to === 'In Review') {
-            abort_unless($paper->canEdit($user), 403);
-            // Setiap Judul KKP wajib memiliki hasil analisis (KKP lama tanpa bagian memakai kolom KKP).
-            $sections = $paper->sections->isNotEmpty() ? $paper->sections : collect([$paper]);
-            $incomplete = $sections->first(fn ($s) => blank($s->kondisi));
-            if ($incomplete) {
-                $position = $incomplete instanceof WorkingPaperSection ? $incomplete->position : 1;
-                throw ValidationException::withMessages(['status' => "Lengkapi HASIL ANALISIS KKP {$position} (minimal Uraian KONDISI) sebelum diajukan untuk reviu."]);
+        $note = $validated['review_note'] ?? null;
+        $label = "KKP {$section->position} — {$section->title}";
+        $requireKondisi = function () use ($section, $label) {
+            if (blank(trim(RichText::plain($section->kondisi)))) {
+                throw ValidationException::withMessages(['review' => "Lengkapi HASIL ANALISIS {$label} (minimal Uraian KONDISI) terlebih dahulu."]);
             }
-            $paper->update(['status' => 'In Review', 'submitted_at' => now()]);
-            if ((int) $paper->ketua_tim_id !== (int) $user->id) {
-                $this->notify($paper, "KKP {$paper->wp_code} menunggu reviu Anda", [$paper->ketuaTim]);
-            }
-        } else {
-            abort_unless($paper->canReview($user), 403, 'Hanya Ketua Tim KKP ini yang dapat mereviu dan memfinalisasi kertas kerja.');
+        };
+        $preparer = $section->preparer && (int) $section->preparer->id !== (int) $user->id ? [$section->preparer] : [];
 
-            if ($to === 'Reviewed') {
-                $paper->update(['status' => 'Reviewed', 'reviewed_by' => $user->id, 'reviewed_at' => now(), 'review_note' => $validated['review_note'] ?? null]);
-                $this->notify($paper, "KKP {$paper->wp_code} telah direviu", $writers);
-            } else {
-                // Perbaikan dijelaskan lewat catatan reviu atau komentar terbuka pada dokumen
-                $openComments = $paper->comments()->whereNull('resolved_at')->count();
-                if (blank($validated['review_note'] ?? null) && ($to === 'In Progress' && $from === 'Reviewed' || $openComments === 0)) {
-                    throw ValidationException::withMessages(['review_note' => $from === 'Reviewed'
-                        ? 'Jelaskan alasan KKP dibuka kembali.'
-                        : 'Jelaskan perbaikan yang diperlukan pada catatan reviu, atau beri komentar pada dokumen KKP.']);
+        switch ($validated['action']) {
+            case 'submit':
+                abort_unless($section->canSubmit($user), 403, 'Judul KKP hanya dapat diajukan oleh penyusunnya selama masih Draft / Dikembalikan.');
+                $requireKondisi();
+                $section->update(['review_status' => 'submitted', 'submitted_at' => now()]);
+                // Ketua Tim KKP, atau Ketua Tim SPT engagement bila KKP lama belum mencatatnya
+                $leaderId = $paper->ketua_tim_id ?? ($paper->engagement ? WorkingPaper::teamLeaderId($paper->engagement) : null);
+                if ($leaderId && (int) $leaderId !== (int) $user->id && ($leader = User::find($leaderId))) {
+                    $this->notify($paper, "{$label} menunggu approval Anda", [$leader]);
                 }
-                // Reviewer tetap Ketua Tim (audit trail); hanya waktu reviu yang dikosongkan
-                $paper->update(['status' => 'In Progress', 'reviewed_at' => null, 'review_note' => $validated['review_note'] ?? null]);
-                $this->notify($paper, "KKP {$paper->wp_code} dikembalikan untuk perbaikan", $writers);
-            }
+                $message = "{$label} diajukan untuk disetujui Ketua Tim.";
+                break;
+
+            case 'approve':
+                abort_unless($paper->canReview($user), 403, 'Hanya Ketua Tim KKP ini yang dapat menyetujui Judul KKP.');
+                if ($section->isApproved()) {
+                    throw ValidationException::withMessages(['review' => "{$label} sudah disetujui."]);
+                }
+                $requireKondisi();
+                // Isi temuan diselaraskan terakhir kali sebelum Judul KKP terkunci
+                KkpDtsSync::syncSection($section, $paper, $user);
+                $section->update([
+                    'review_status' => 'approved', 'submitted_at' => $section->submitted_at ?? now(),
+                    'reviewed_by' => $user->id, 'reviewed_at' => now(), 'review_note' => $note,
+                ]);
+                $this->notify($paper, "{$label} disetujui Ketua Tim", $preparer);
+                $message = "{$label} disetujui.".($section->finding ? " Temuan {$section->finding->nomor_dts} dapat dilanjutkan pada DTS." : '');
+                break;
+
+            default: // return
+                abort_unless($paper->canReview($user), 403, 'Hanya Ketua Tim KKP ini yang dapat mengembalikan Judul KKP.');
+                if ($section->isOpen()) {
+                    throw ValidationException::withMessages(['review' => "{$label} belum diajukan."]);
+                }
+                // Perbaikan dijelaskan lewat catatan, atau lewat komentar tinjauan terbuka pada Judul KKP ini
+                $openComments = $paper->comments()->whereNull('resolved_at')->where('section', 'like', "s{$section->id}.%")->exists();
+                if (blank($note) && ($section->isApproved() || ! $openComments)) {
+                    throw ValidationException::withMessages(['review_note' => $section->isApproved()
+                        ? 'Jelaskan alasan Judul KKP dibuka kembali.'
+                        : 'Jelaskan perbaikan yang diperlukan pada catatan, atau beri komentar pada Judul KKP ini di dokumen KKP.']);
+                }
+                if ($section->finding && $section->finding->dts_stage !== 'Draft DTS') {
+                    throw ValidationException::withMessages(['review' => "Temuan {$section->finding->nomor_dts} sudah pada tahap {$section->finding->dts_stage}. Kembalikan DTS ke Draft DTS terlebih dahulu."]);
+                }
+                $section->update(['review_status' => 'returned', 'reviewed_by' => $user->id, 'reviewed_at' => now(), 'review_note' => $note]);
+                $this->notify($paper, "{$label} dikembalikan untuk perbaikan", $preparer);
+                $message = "{$label} dikembalikan kepada penyusunnya.";
         }
 
-        return back()->with('status', "Status {$paper->wp_code}: {$from} → {$to}.");
+        $paper->refreshStatus($user);
+
+        return back()->with('status', $message);
     }
 
     /** Dokumen KKP siap cetak / simpan PDF (format DA-005KKP). */
     public function print(WorkingPaper $workingPaper): View
     {
         return view('working-papers.print', ['paper' => $workingPaper->load(['engagement.department', 'engagement.spt', 'preparer', 'reviewer', 'ketuaTim', 'sections.preparer', 'attachments'])]);
-    }
-
-    /**
-     * Tombol "Buat Ringkasan" / "Buat Ulang" pada form: rangkum uraian bagian yang tersimpan beserta
-     * seluruh lampiran KKP. Dapat dipakai seluruh tim pemeriksaan (ringkasan tidak mengubah isi bagian).
-     */
-    public function summarize(Request $request, WorkingPaper $workingPaper, WorkingPaperSection $section, KkpSectionSummarizer $summarizer): JsonResponse
-    {
-        abort_unless((int) $section->working_paper_id === (int) $workingPaper->id, 404);
-        abort_unless($workingPaper->canEdit($request->user()), 403);
-
-        $workingPaper->load('attachments');
-        $summary = $summarizer->refresh($section, $workingPaper, $request->user());
-
-        return response()->json($section->summaryData() + [
-            'message' => $summary ? 'Ringkasan dibuat dari isi dan lampiran yang tersimpan.' : 'Bagian ini belum memiliki isi maupun lampiran untuk dirangkum.',
-        ]);
     }
 
     /**
@@ -374,18 +523,18 @@ class WorkingPaperController extends Controller
         // Isian editor dibersihkan (daftar putih tag & gaya) sebelum disimpan
         foreach (WorkingPaper::RICH_FIELDS as $field) {
             if (isset($validated[$field])) {
-                $validated[$field] = RichText::clean($validated[$field]);
+                $validated[$field] = RichText::templateFont(RichText::clean($validated[$field]));
             }
         }
         foreach ($validated['sections'] as &$section) {
             foreach (array_keys(WorkingPaper::ANALYSIS_SECTIONS) as $field) {
                 if (isset($section[$field])) {
-                    $section[$field] = RichText::clean($section[$field]);
+                    $section[$field] = RichText::templateFont(RichText::clean($section[$field]));
                 }
             }
         }
         unset($section);
-        // Baris baru disamakan (\n) agar posisi highlight komentar reviu cocok dengan teks di dokumen
+        // Baris baru disamakan (\n) agar posisi highlight komentar tinjauan cocok dengan teks di dokumen
         array_walk_recursive($validated, function (&$value) {
             if (is_string($value)) {
                 $value = str_replace("\r\n", "\n", $value);
@@ -456,8 +605,12 @@ class WorkingPaperController extends Controller
         }
     }
 
-    /** Simpan bagian sesuai urutan form: ubah yang ada, tambah yang baru, hapus yang dibuang. */
-    private function saveSections(WorkingPaper $paper, array $sections): void
+    /**
+     * Simpan bagian sesuai urutan form: ubah yang ada, tambah yang baru, hapus yang dibuang.
+     *
+     * @return array<int, string> Judul KKP yang dihapus
+     */
+    private function saveSections(WorkingPaper $paper, array $sections): array
     {
         $existing = $paper->sections()->get()->keyBy('id');
         $kept = [];
@@ -469,9 +622,14 @@ class WorkingPaperController extends Controller
             $kept[] = $section->id;
         }
 
+        // Judul KKP yang dibuang: Draft DTS-nya ikut dihapus
+        $removed = $existing->except($kept);
+        $removed->each(fn (WorkingPaperSection $section) => KkpDtsSync::removeSection($section));
         $paper->sections()->whereNotIn('id', $kept)->delete();
         $paper->unsetRelation('sections');
         $paper->syncFirstSection();
+
+        return $removed->sortBy('position')->map(fn (WorkingPaperSection $section) => trim((string) $section->title) ?: 'tanpa judul')->values()->all();
     }
 
     /**
@@ -542,7 +700,9 @@ class WorkingPaperController extends Controller
             // Sinkronisasi SPT + isian yang diambil dari Audit Program (tampil hanya-baca di form)
             'sync' => $engagements->mapWithKeys(function (AuditEngagement $e) use ($paper) {
                 $own = $paper->exists && (int) $paper->audit_engagement_id === (int) $e->id;
-                $values = WorkingPaper::programFields($own ? $paper->sourceProcedures() : $e->procedures);
+                // Ditampilkan sebagai teks (x-text): isian rich text Audit Program dijadikan teks polos
+                $values = collect(WorkingPaper::programFields($own ? $paper->sourceProcedures() : $e->procedures))
+                    ->map(fn ($value) => $value === null ? null : (RichText::plain($value) ?: null))->all();
                 if ($own) {
                     // Belum ada di Audit Program: tampilkan isi KKP yang sudah tersimpan
                     $values = collect($values)->map(fn ($value, $field) => $value ?? (RichText::plain($paper->{$field}) ?: null))->all();
@@ -561,7 +721,7 @@ class WorkingPaperController extends Controller
                 return [$e->id => ['role' => $role, 'leader' => $leader?->formatted_name, 'self' => $leaderId !== null && (int) $leaderId === (int) $user->id]];
             }),
             'previewCode' => $paper->wp_code,
-            // Komentar reviu Ketua Tim yang belum selesai, ditampilkan sebagai daftar revisi saat mengisi KKP
+            // Komentar tinjauan Ketua Tim yang belum selesai, ditampilkan sebagai daftar revisi saat mengisi KKP
             'openComments' => $paper->exists
                 ? collect(WorkingPaperReviewController::threads($paper, $user))->where('resolved', false)->values()
                 : collect(),
@@ -570,13 +730,13 @@ class WorkingPaperController extends Controller
 
     private static function engagementsQuery(): Builder
     {
-        return AuditEngagement::with([
+        return AuditEngagement::openTo(request()->user())->with([
             'department', 'lead', 'procedures',
             'spt.penanggungjawab', 'spt.penyelia', 'spt.ketuaTim', 'spt.anggotaTim',
         ])->orderByDesc('start_date');
     }
 
-    /** Engagement tempat user boleh membuat KKP: ia Anggota Tim pada SPT-nya dan Audit Program-nya sudah disetujui. */
+    /** Engagement tempat user boleh membuat KKP: Anggota Tim / Ketua Tim, Audit Program Completed, KKP belum dibuat. */
     private function creatableEngagements(User $user): Collection
     {
         return static::engagementsQuery()->get()
@@ -584,11 +744,54 @@ class WorkingPaperController extends Controller
             ->values();
     }
 
-    /** Engagement tempat user Anggota Tim tetapi Audit Program-nya belum disetujui. */
+    /**
+     * Engagement tim (Anggota Tim / Ketua Tim, Audit Program Completed) yang KKP-nya sudah dibuat,
+     * beserta Nomor KKP-nya — ditampilkan nonaktif pada dropdown Buat KKP Baru.
+     *
+     * @return Collection<int, array{engagement: AuditEngagement, wp_code: string}>
+     */
+    private function lockedEngagements(User $user): Collection
+    {
+        return static::engagementsQuery()->with('workingPapers:id,audit_engagement_id,wp_code')->get()
+            ->filter(fn (AuditEngagement $e) => $e->workingPapers->isNotEmpty()
+                && WorkingPaper::isCreatorFor($e, $user)
+                && $e->auditProgramCompleted())
+            ->map(fn (AuditEngagement $e) => ['engagement' => $e, 'wp_code' => $e->workingPapers->sortBy('wp_code')->pluck('wp_code')->implode(', ')])
+            ->values();
+    }
+
+    /**
+     * Engagement yang perlu di-follow up: user Ketua Tim, Penyelia, atau Penanggungjawab pada SPT-nya,
+     * Audit Program sudah Completed, tetapi Anggota Tim belum membuat KKP.
+     * Diurutkan dari yang paling lama menunggu (AP bertanda tangan paling awal diunggah).
+     *
+     * @return Collection<int, array{engagement: AuditEngagement, completed_at: ?CarbonInterface, waiting_days: ?int}>
+     */
+    private function followUpEngagements(User $user): Collection
+    {
+        return static::engagementsQuery()->get()
+            ->filter(fn (AuditEngagement $e) => $e->spt !== null
+                && in_array((int) $user->id, array_map('intval', array_filter([$e->spt->ketua_tim_id, $e->spt->penyelia_id, $e->spt->penanggungjawab_id])), true)
+                && $e->auditProgramCompleted()
+                && $e->workingPapers()->doesntExist())
+            ->map(function (AuditEngagement $e) {
+                $completedAt = $e->procedures->pluck('signed_uploaded_at')->filter()->max();
+
+                return [
+                    'engagement' => $e,
+                    'completed_at' => $completedAt,
+                    'waiting_days' => $completedAt ? (int) $completedAt->copy()->startOfDay()->diffInDays(today()) : null,
+                ];
+            })
+            ->sortBy(fn (array $row) => $row['completed_at']?->timestamp ?? PHP_INT_MAX)
+            ->values();
+    }
+
+    /** Engagement tempat user Anggota Tim tetapi Audit Program-nya belum Completed. */
     private function waitingEngagements(User $user): Collection
     {
         return static::engagementsQuery()->get()
-            ->filter(fn (AuditEngagement $e) => $e->hasAnggotaTim($user) && ! $e->auditProgramApproved())
+            ->filter(fn (AuditEngagement $e) => WorkingPaper::isCreatorFor($e, $user) && ! $e->auditProgramCompleted())
             ->values();
     }
 
@@ -625,7 +828,7 @@ class WorkingPaperController extends Controller
             'programs' => $engagement->procedures->sortBy('procedure_code')->map(fn ($procedure) => [
                 'code' => $procedure->procedure_code,
                 'area' => $procedure->area,
-                'scope' => $procedure->scope,
+                'scope' => $procedure->plainText('scope'),
             ])->values()->all(),
         ];
     }

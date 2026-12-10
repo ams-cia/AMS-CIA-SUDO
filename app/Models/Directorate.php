@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Models\Concerns\HasChangeHistory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
@@ -77,10 +78,16 @@ class Directorate extends Model
         return "{$this->code} — {$this->name}";
     }
 
-    /** Pilihan dropdown: direktorat aktif, ditambah direktorat yang sedang dipakai walau sudah nonaktif. */
-    public static function options(?int $keepId = null)
+    /**
+     * Pilihan dropdown: direktorat aktif, ditambah direktorat yang sedang dipakai walau sudah nonaktif.
+     *
+     * @param  int|array<int, int|string>|null  $keepIds
+     */
+    public static function options(int|array|null $keepIds = null)
     {
-        return static::query()->where(fn (Builder $query) => $query->where('status', 'ACTIVE')->when($keepId, fn ($q) => $q->orWhere('id', $keepId)))
+        $keepIds = array_filter((array) $keepIds);
+
+        return static::query()->where(fn (Builder $query) => $query->where('status', 'ACTIVE')->when($keepIds, fn ($q) => $q->orWhereIn('id', $keepIds)))
             ->ordered()->get();
     }
 
@@ -89,7 +96,8 @@ class Directorate extends Model
     {
         return [
             'Group Divisi' => $this->departments()->count(),
-            'Temuan' => $this->findings()->count(),
+            // Temuan dapat menunjuk beberapa direktorat (checklist Direktorat pada DTS)
+            'Temuan' => $this->findings()->count() + $this->checkedFindings()->where('findings.directorate_id', '!=', $this->id)->count(),
         ];
     }
 
@@ -102,5 +110,11 @@ class Directorate extends Model
     public function findings(): HasMany
     {
         return $this->hasMany(Finding::class);
+    }
+
+    /** Temuan yang mencentang direktorat ini (Direktorat pada DTS boleh lebih dari satu). */
+    public function checkedFindings(): BelongsToMany
+    {
+        return $this->belongsToMany(Finding::class, 'directorate_finding');
     }
 }

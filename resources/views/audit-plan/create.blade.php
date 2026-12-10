@@ -1,5 +1,5 @@
 @use('App\Models\AuditPlan')
-<x-app-layout>
+<x-app-layout form3d>
     <x-slot name="header">Create Annual Audit</x-slot>
 
     @php

@@ -5,6 +5,17 @@
 <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
 
+{{-- Sidebar menyusut / terbuka (diingat per browser) diterapkan sebelum halaman digambar agar tidak berkedip.
+     Layar sempit (< 1024px) otomatis menyusut kecuali pernah dibuka manual. --}}
+<script>
+    (function () {
+        var saved = null;
+        try { saved = window.localStorage.getItem('ams-sidebar'); } catch (e) {}
+        var collapsed = saved ? saved === 'collapsed' : window.matchMedia('(max-width: 1023px)').matches;
+        if (collapsed) document.documentElement.classList.add('sidebar-collapsed');
+    })();
+</script>
+
 {{-- Tema (Terang / Gelap / Sistem) diterapkan sebelum halaman digambar agar tidak berkedip.
      Pilihan "Sistem" mengikuti pengaturan gelap/terang perangkat dan ikut berubah saat perangkat berubah. --}}
 <script>

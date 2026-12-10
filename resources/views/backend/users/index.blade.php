@@ -7,6 +7,7 @@
         description="Tambah user, atur jenis akun (User, Penanggungjawab, Administrator), Group Divisi, dan status akun. Akun Nonaktif tidak dapat login. Akun Super Admin tidak dapat dihapus; akun lain (termasuk Administrator) dapat dihapus dan dipulihkan kembali."
     >
         <x-slot name="actions">
+            @include('backend.partials.export-button', ['dataset' => 'users'])
             <a href="{{ route('backend.users.create') }}" class="px-4 py-2.5 bg-citilinkGreen hover:bg-emerald-400 text-citilinkDarkGreen text-xs font-black rounded-xl shadow-md transition flex items-center gap-2">
                 <i class="fa-solid fa-user-plus"></i> Tambah User
             </a>
@@ -103,7 +104,7 @@
                                         <a :href="row.edit_url" class="inline-flex px-3 py-1.5 bg-white border border-gray-200 hover:border-citilinkGreen hover:text-citilinkDarkGreen text-gray-700 text-xs font-semibold rounded-lg transition">Edit</a>
                                     </template>
                                     <template x-if="row.delete_url && !row.is_super_admin">
-                                        <form :action="row.delete_url" method="POST" class="inline" @submit="if (!confirm('Hapus user ' + row.name + '? Akun tidak dapat login lagi, data audit yang disusunnya tetap tersimpan.')) $event.preventDefault()">
+                                        <form :action="row.delete_url" method="POST" class="inline" :data-confirm="'Hapus user ' + row.name + '? Akun tidak dapat login lagi, data audit yang disusunnya tetap tersimpan.'">
                                             @csrf
                                             @method('DELETE')
                                             <button type="submit" class="ml-1 inline-flex px-3 py-1.5 bg-white border border-red-200 hover:bg-red-50 text-red-600 text-xs font-semibold rounded-lg transition">Hapus</button>

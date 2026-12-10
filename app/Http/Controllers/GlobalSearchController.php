@@ -132,7 +132,7 @@ class GlobalSearchController extends Controller
             // 3. Audit Program (PKA) Search
             $this->group('pka', 'Audit Program', 'fa-list-check',
                 $this->applySearch(
-                    AuditProcedure::query()->with('engagement'),
+                    AuditProcedure::query()->visibleTo($user)->with('engagement'),
                     ['procedure_code', 'working_paper_code', 'area', 'objective', 'method', 'status'],
                     [
                         'engagement' => ['engagement_code', 'title'],
@@ -153,7 +153,7 @@ class GlobalSearchController extends Controller
             // 3b. Kertas Kerja Pemeriksaan (KKP) Search
             $this->group('wp', 'Kertas Kerja Pemeriksaan (KKP)', 'fa-folder-open',
                 $this->applySearch(
-                    WorkingPaper::query()->with('engagement'),
+                    WorkingPaper::query()->visibleTo($user)->with('engagement'),
                     ['wp_code', 'title', 'area', 'status'],
                     [
                         'engagement' => ['engagement_code', 'title'],
@@ -174,7 +174,7 @@ class GlobalSearchController extends Controller
             // 4. Finding (DTS) Search
             $this->group('finding', 'Daftar Temuan Sementara (DTS)', 'fa-magnifying-glass-chart',
                 $this->applySearch(
-                    Finding::query()->with('engagement'),
+                    Finding::query()->visibleTo($user)->with('engagement'),
                     ['nomor_dts', 'title', 'process', 'classification', 'audit_funding', 'additional_field', 'pic', 'kondisi', 'kriteria', 'sebab', 'akibat', 'rekomendasi', 'severity', 'status', 'dts_stage'],
                     ['engagement' => ['engagement_code', 'title'], 'department' => ['name']],
                     $rawQuery
@@ -210,7 +210,7 @@ class GlobalSearchController extends Controller
             // 4c. Audit Documents (unggahan) Search
             $this->group('document', 'Audit Documents', 'fa-file-lines',
                 $this->applySearch(
-                    AuditDocument::query()->whereNull('superseded_at')->with('engagement'),
+                    AuditDocument::query()->visibleTo($user)->whereNull('superseded_at')->with('engagement'),
                     ['doc_code', 'title', 'category', 'description', 'file_name', 'status'],
                     ['engagement' => ['engagement_code', 'title']],
                     $rawQuery
@@ -228,7 +228,7 @@ class GlobalSearchController extends Controller
             // 5. LHP Search
             $this->group('lhp', 'Laporan Hasil Pemeriksaan (LHP)', 'fa-chart-pie',
                 $this->applySearch(
-                    Lhp::query(),
+                    Lhp::query()->visibleTo($user),
                     ['nomor_lhp', 'judul_lhp', 'ringkasan_eksekutif', 'kesimpulan', 'status'],
                     [],
                     $rawQuery

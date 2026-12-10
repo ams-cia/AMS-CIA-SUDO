@@ -208,4 +208,34 @@ class BackendTest extends TestCase
         $this->actingAs($superAdmin)->get(route('backend.roles.index'))->assertOk()
             ->assertSeeInOrder(['Super Admin', 'Super Admin', 'Administrator', 'Administrator']);
     }
+
+    public function test_super_admin_exports_backend_data_to_excel(): void
+    {
+        $superAdmin = $this->superAdmin(['first_name' => 'Super', 'last_name' => 'Admin']);
+        User::factory()->create(['first_name' => 'Budi', 'last_name' => 'Santoso', 'email' => 'budi@citilink.co.id']);
+
+        // Hanya Super Admin; dataset tidak dikenal → 404
+        foreach ([User::factory()->create(), $this->admin()] as $user) {
+            $this->actingAs($user)->get(route('backend.export', 'users'))->assertForbidden();
+        }
+        $this->actingAs($superAdmin)->get(route('backend.export', 'tidak-ada'))->assertNotFound();
+
+        // Setiap menu dapat diekspor (.xlsx), juga seluruhnya dalam satu file
+        foreach ([...array_keys(\App\Support\Backend\BackendExports::DATASETS), 'all'] as $dataset) {
+            $response = $this->actingAs($superAdmin)->get(route('backend.export', $dataset))->assertOk();
+            $this->assertStringContainsString('.xlsx', (string) $response->headers->get('content-disposition'), $dataset);
+        }
+
+        // Isi file Manajemen User: kop, header kolom, dan data user
+        $file = $this->actingAs($superAdmin)->get(route('backend.export', 'users'))->baseResponse->getFile()->getPathname();
+        $sheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($file)->getActiveSheet();
+        $this->assertSame('PT Citilink Indonesia — Manajemen User', $sheet->getCell('A1')->getValue());
+        $this->assertSame(['No', 'Nama', 'Email'], [$sheet->getCell('A4')->getValue(), $sheet->getCell('B4')->getValue(), $sheet->getCell('C4')->getValue()]);
+        $this->assertContains('budi@citilink.co.id', array_column($sheet->toArray(), 2));
+
+        // Tombol export tampil di halaman backend
+        $this->actingAs($superAdmin)->get(route('backend.users.index'))->assertSee('data-backend-export="users"', false);
+        $this->actingAs($superAdmin)->get(route('backend.departments.index'))->assertSee('data-backend-export="departments"', false);
+        $this->actingAs($superAdmin)->get(route('backend.dashboard'))->assertSee('data-backend-export-panel', false)->assertSee(route('backend.export', 'all'));
+    }
 }

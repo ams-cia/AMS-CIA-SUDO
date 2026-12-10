@@ -14,6 +14,7 @@
                         <span class="font-bold text-citilinkDarkGreen">KKP {{ $section->position }}.</span>
                         <span class="font-semibold text-gray-800">{{ $section->title }}</span>
                         <span class="block text-gray-500 pl-4">Disiapkan oleh {{ $section->preparer->name ?? '-' }}</span>
+                        <span class="block pl-4 font-semibold {{ $section->isApproved() ? 'text-emerald-700' : 'text-amber-700' }}">{{ $section->review_status_label }}</span>
                     </li>
                 @endforeach
             </ol>
@@ -40,7 +41,7 @@
         </div>
         @if ($paper->review_note)
             <div class="pt-3 border-t border-gray-100">
-                <p class="text-xs text-gray-500 mb-1">Catatan Reviu</p>
+                <p class="text-xs text-gray-500 mb-1">Catatan Tinjauan</p>
                 <p class="text-xs text-gray-700 leading-relaxed whitespace-pre-line bg-amber-50 border border-amber-100 rounded-lg p-2.5">{{ $paper->review_note }}</p>
             </div>
         @endif
@@ -73,22 +74,30 @@
         </a>
     @endif
 
-    <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
+    {{-- DTS terbentuk otomatis dari KKP: 1 KKP = 1 DTS, 1 Judul KKP bertemuan = 1 temuan --}}
+    @php $dtsFindings = $paper->sections->pluck('finding')->filter(); @endphp
+    <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-5" data-kkp-dts>
         <p class="text-[10px] font-bold tracking-wider text-gray-400 uppercase">Daftar Temuan Sementara (DTS)</p>
-        @if ($paper->finding)
+        @if ($dtsFindings->isNotEmpty())
+            <p class="font-mono text-xs font-bold text-citilinkDarkGreen mt-1">{{ \App\Models\Finding::numberFromKkp($paper->wp_code) }}</p>
+            <ul class="mt-1.5 space-y-1">
+                @foreach ($dtsFindings as $finding)
+                    <li class="text-xs">
+                        <a href="{{ route('findings.show', $finding) }}" class="hover:underline">
+                            <span class="font-mono font-bold text-citilinkDarkGreen">{{ $finding->nomor_dts }}</span>
+                            <span class="text-gray-800">{{ $finding->title }}</span>
+                        </a>
+                        <span class="block pl-4 text-[11px] text-gray-500">{{ $finding->dts_stage }}{{ $finding->isKkpApproved() ? '' : ' · menunggu approval KKP' }}</span>
+                    </li>
+                @endforeach
+            </ul>
+        @elseif ($paper->finding)
             <a href="{{ route('findings.show', $paper->finding) }}" class="block mt-1 hover:underline">
                 <span class="font-mono text-xs font-bold text-citilinkDarkGreen">{{ $paper->finding->nomor_dts }}</span>
                 <span class="block text-sm font-bold text-gray-900">{{ $paper->finding->title }}</span>
             </a>
-        @elseif ($paper->hasFindingElements())
-            <p class="text-xs text-gray-500 mt-1 mb-2">Hasil analisis memuat unsur temuan (kondisi, kriteria, rekomendasi).</p>
-            @if ($paper->engagement && \App\Models\Finding::canCreateFor($paper->engagement, auth()->user()))
-                <a href="{{ route('findings.create', ['working_paper' => $paper->id]) }}" class="inline-flex px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-lg items-center gap-1.5">
-                    <i class="fa-solid fa-triangle-exclamation"></i> Jadikan Temuan (DTS)
-                </a>
-            @endif
         @else
-            <p class="text-xs text-gray-400 mt-1">Lengkapi Uraian KONDISI, KRITERIA, dan Usulan REKOMENDASI untuk menjadikannya temuan.</p>
+            <p class="text-xs text-gray-400 mt-1">DTS terbentuk otomatis saat Judul KKP diisi Uraian KONDISI, KRITERIA, dan Usulan REKOMENDASI.</p>
         @endif
     </div>
 </div>

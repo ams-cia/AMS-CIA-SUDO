@@ -8,6 +8,7 @@ use App\Models\Department;
 use App\Models\Finding;
 use App\Models\Recommendation;
 use App\Models\RiskAssessment;
+use App\Models\Spt;
 use App\Models\User;
 use App\Support\AuditReportBuilder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -43,7 +44,7 @@ class AuditReportTest extends TestCase
             'lead_auditor_id' => $this->user->id, 'start_date' => '2026-01-16', 'end_date' => '2026-05-29', 'current_stage' => 'Audit Program',
         ]);
         $critical = Finding::create(['audit_engagement_id' => $engagement->id, 'title' => 'Duplikasi Pembayaran', 'department_id' => $this->finance->id,
-            'severity' => 'CRITICAL', 'pic' => 'Controller - Finance', 'target_selesai' => '2026-09-01', 'rekomendasi' => 'Aktifkan kontrol.', 'status' => 'DTS_ISSUED']);
+            'severity' => 'HIGH', 'pic' => 'Controller - Finance', 'target_selesai' => '2026-09-01', 'rekomendasi' => 'Aktifkan kontrol.', 'status' => 'DTS_ISSUED']);
         Finding::create(['audit_engagement_id' => $engagement->id, 'title' => 'Varians Anggaran', 'department_id' => $this->finance->id,
             'severity' => 'LOW', 'target_selesai' => '2026-12-31', 'rekomendasi' => 'Eskalasi varians.', 'status' => 'DTS_ISSUED']);
         Recommendation::createFromFinding($critical);
@@ -97,13 +98,13 @@ class AuditReportTest extends TestCase
         $this->assertSame('Extreme', $risk['sections'][0]['rows'][0][7]); // skor 25 mengikuti master Risk Level
 
         $summary = (new AuditReportBuilder(2026))->build('summary');
-        $this->assertSame(['Temuan Critical/High', 1], array_slice($summary['summary'][3], 0, 2));
+        $this->assertSame(['Temuan Extreme / High Risk', 1], array_slice($summary['summary'][3], 0, 2));
     }
 
     public function test_view_pdf_and_excel_are_generated_and_logged(): void
     {
         $this->actingAs($this->user)->get(route('reports.show', ['report' => 'findings', 'year' => 2026]))
-            ->assertOk()->assertSee('Daftar Temuan Sementara Report')->assertSee('Duplikasi Pembayaran')->assertSee('FND-2026-001');
+            ->assertOk()->assertSee('Daftar Temuan Sementara Report')->assertSee('Duplikasi Pembayaran')->assertSee('DTS-2026-001');
 
         $pdf = $this->actingAs($this->user)->get(route('reports.pdf', ['report' => 'summary', 'year' => 2026]));
         $pdf->assertOk()->assertDownload('management-summary-report-2026.pdf');
@@ -115,5 +116,86 @@ class AuditReportTest extends TestCase
         $this->assertSame(['excel', 'pdf', 'view'], DB::table('report_logs')->orderBy('format')->pluck('format')->all());
         $this->actingAs($this->user)->get(route('reports.index'))->assertSee('Last generated: 2026-09-25 09:00');
         $this->actingAs($this->user)->get(route('reports.show', 'unknown'))->assertNotFound();
+    }
+
+    public function test_every_report_has_a_chart_page_and_the_flowchart_counts_each_stage(): void
+    {
+        $index = $this->actingAs($this->user)->get(route('reports.index'))->assertOk();
+        foreach (array_keys(AuditReportBuilder::REPORTS) as $key) {
+            $index->assertSee(route('reports.visual', ['report' => $key, 'year' => 2026]), false);
+
+            $page = $this->actingAs($this->user)->get(route('reports.visual', ['report' => $key, 'year' => 2026]))->assertOk()
+                ->assertSee('data-chart-panel', false)
+                ->assertSee('REPORTS · GRAFIK · 2026', false)
+                ->assertSee(route('reports.show', ['report' => $key, 'year' => 2026]), false);
+            $this->assertStringContainsString('aria-current="page"', $page->getContent());
+        }
+        $index->assertSee(route('reports.flowchart', ['year' => 2026]), false);
+
+        // Grafik temuan: severity dan status dari data DTS (2 temuan Finance)
+        $findings = (new \App\Support\AuditReportVisuals(2026, null))->charts('findings');
+        $severity = collect($findings['charts'])->firstWhere('id', 'finding-severity');
+        $this->assertSame(2, array_sum(array_merge(...array_map(fn ($s) => $s['data'], $severity['series']))));
+        $this->actingAs($this->user)->get(route('reports.visual', ['report' => 'findings', 'department' => $this->ops->id]))
+            ->assertOk()->assertSee('Belum ada data untuk tahun / Group Divisi ini.');
+
+        $this->actingAs($this->user)->get(route('reports.flowchart', ['year' => 2026]))->assertOk()
+            ->assertSee('Flowchart Alur Audit')
+            ->assertSee('data-flow-node="plan"', false)
+            ->assertSee('data-flow-node="closed"', false)
+            ->assertSee('Disetujui Ketua Tim?')
+            ->assertSee('Finance Department Audit')
+            ->assertSee('Posisi Tahap Engagement');
+
+        $this->actingAs($this->user)->get('/reports/tidak-ada/visual')->assertNotFound();
+        $this->assertSame(1, DB::table('report_logs')->where('format', 'flowchart')->count());
+        $this->assertSame(count(AuditReportBuilder::REPORTS) + 1, DB::table('report_logs')->where('format', 'chart')->count());
+    }
+
+    /** Grafik Klasifikasi Temuan (Compliance / Process / Technology / People) per Risk Rating & status, juga di Ringkasan Manajemen. */
+    public function test_finding_classification_charts_split_by_risk_and_status(): void
+    {
+        Finding::where('title', 'Duplikasi Pembayaran')->update(['classification' => 'Process']);
+
+        $visuals = new \App\Support\AuditReportVisuals(2026, null);
+        $byRisk = collect($visuals->charts('findings')['charts'])->firstWhere('id', 'finding-classification');
+        $this->assertSame(['Compliance', 'Process', 'Technology', 'People', 'Belum diklasifikasi'], $byRisk['labels']);
+        $series = collect($byRisk['series'])->mapWithKeys(fn ($s) => [$s['name'] => $s['data']]);
+        $this->assertSame([0, 1, 0, 0, 0], $series['High']);
+        $this->assertSame([0, 0, 0, 0, 1], $series['Low']);
+        $this->assertNotNull(collect($visuals->charts('findings')['charts'])->firstWhere('id', 'finding-classification-status'));
+        $this->assertNotNull(collect($visuals->charts('summary')['charts'])->firstWhere('id', 'finding-classification'));
+
+        $this->actingAs($this->user)->get(route('reports.visual', ['report' => 'summary', 'year' => 2026]))->assertOk()
+            ->assertSee('data-chart-panel="finding-classification"', false)
+            ->assertSee('Temuan per Klasifikasi &amp; Tingkat Risiko', false);
+    }
+
+    /** Flowchart & grafik "Posisi Engagement per Tahap" memakai angka yang sama; SPT disetujui tanpa engagement diberi catatan. */
+    public function test_flowchart_engagement_positions_match_the_stage_chart(): void
+    {
+        $ops = AuditPlan::where('nomor_pkpt', 'AP-2026-002')->sole();
+        Spt::create([
+            'nomor_surat' => 'CITILINK/JKTDZQG/ST-099/2026', 'perihal' => 'Ops Audit', 'tanggal_surat' => '2026-03-10', 'lokasi' => 'Tangerang',
+            'department_id' => $this->ops->id, 'audit_plan_id' => $ops->id, 'penanggungjawab_id' => $this->user->id, 'ketua_tim_id' => $this->user->id,
+            'menimbang' => '-', 'mengingat' => '-', 'memutuskan' => '-', 'status' => 'APPROVED', 'created_by' => $this->user->id,
+        ]);
+
+        $visuals = new \App\Support\AuditReportVisuals(2026, null);
+        $here = collect($visuals->flow()['nodes'])->mapWithKeys(fn ($node) => [$node['key'] => $node['here'] ?? null]);
+        $this->assertSame(['plan' => null, 'spt' => 0, 'ap' => 1, 'kkp' => 0, 'dts' => 0, 'lhp' => 0, 'mtl' => 0, 'closed' => null], $here->all());
+
+        $chart = collect($visuals->charts('summary')['charts'])->firstWhere('id', 'summary-stage');
+        $bars = array_combine($chart['labels'], $chart['series'][0]['data']);
+        $this->assertSame(1, $bars[\App\Models\AuditEngagement::stageMeta('Audit Program')['short']]);
+        $this->assertSame(1, array_sum($bars));
+        $this->assertStringContainsString('1 SPT sudah disetujui tetapi belum dibuatkan engagement', $chart['note']);
+
+        $this->actingAs($this->user)->get(route('reports.flowchart', ['year' => 2026]))->assertOk()
+            ->assertSee('data-flow-here="1"', false)
+            ->assertSee('engagement di tahap ini')
+            ->assertSee('1 SPT disetujui belum dibuatkan engagement.');
+        $this->actingAs($this->user)->get(route('reports.visual', ['report' => 'summary', 'year' => 2026]))->assertOk()
+            ->assertSee('data-chart-note', false);
     }
 }

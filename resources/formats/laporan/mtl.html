@@ -1,0 +1,18 @@
+<div class="lhp-address">PT Citilink Indonesia<br>Management Office<br>Citilink Management Building<br>Jalan M2, Soekarno - Hatta International Airport<br>Tangerang, 15000, Banten Indonesia<br>Tromol Pos 123 TNG 15000<br>Phone&nbsp;&nbsp; : +62 3950 9000<br>Website : www.citilink.co.id</div>
+<div class="lhp-mtl-title">
+<div><u>{{nomor_lampiran_mtl}}. MATRIKS TINDAK LANJUT</u></div>
+<div>{{judul_kapital}}</div>
+<div>REF. {{ref_spt}}</div>
+</div>
+<div class="lhp-mtl-block" data-repeat="mtl">
+<table class="lhp-mtl-table"><colgroup><col style="width: 7%"><col style="width: 53%"><col style="width: 40%"></colgroup>
+<thead><tr><th>No</th><th>Temuan</th><th>Rekomendasi</th></tr></thead>
+<tbody><tr><td class="c">{{mtl.nomor}}</td><td><div class="lhp-mtl-judul">{{mtl.judul}}</div><div data-if="mtl.temuan">{{mtl.temuan}}</div></td><td>{{mtl.rekomendasi}}</td></tr></tbody>
+</table>
+<div class="lhp-mtl-gap">&nbsp;</div>
+<table class="lhp-mtl-table"><colgroup><col style="width: 15%"><col style="width: 19%"><col style="width: 26%"><col style="width: 20%"><col style="width: 20%"></colgroup>
+<thead><tr><th>UIC</th><th>Direktorat</th><th>Status Tindak Lanjut</th><th>Keterangan</th><th>Target Waktu</th></tr></thead>
+<tbody><tr><td class="c">{{mtl.uic}}</td><td class="c">{{mtl.direktorat}}</td><td class="c">{{mtl.status}}</td><td class="c">{{mtl.keterangan}}</td><td class="c">{{mtl.target}}</td></tr></tbody>
+</table>
+</div>
+<p class="lhp-empty" style="text-align: center" data-unless="mtl">Belum ada temuan DTS yang disetujui Penyelia pada SPT ini.</p>

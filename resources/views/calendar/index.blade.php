@@ -28,6 +28,8 @@
         description="Sumber data perhitungan hari kerja: Senin–Jumat hari kerja, Sabtu–Minggu akhir pekan, ditambah hari libur nasional, cuti bersama, dan libur khusus perusahaan."
     >
         <x-slot name="actions">
+            {{-- Export hari libur: Super Admin (Backend Panel) --}}
+            @include('backend.partials.export-button', ['dataset' => 'calendar', 'label' => 'Export Hari Libur'])
             <a href="{{ route('workdays.index') }}" class="px-4 py-2.5 bg-citilinkGreen hover:bg-emerald-400 text-citilinkDarkGreen text-xs font-black rounded-xl shadow-md transition flex items-center gap-2">
                 <i class="fa-solid fa-calculator"></i> Hitung Hari Kerja
             </a>

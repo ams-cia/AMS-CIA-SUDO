@@ -1,5 +1,5 @@
 @use('App\Models\RiskImportLog')
-<x-app-layout>
+<x-app-layout form3d>
     @php
         $statusClasses = [
             RiskImportLog::STATUS_IMPORTED => 'bg-green-50 text-green-700 border-green-200',

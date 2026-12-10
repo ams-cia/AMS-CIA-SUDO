@@ -184,8 +184,10 @@ class AuditPlan extends Model
             return;
         }
 
-        $progress = (int) $this->overall_progress;
-        $started = $progress > 0 || $this->engagements()->get()->contains(fn (AuditEngagement $engagement) => $engagement->status !== 'Planned');
+        // Progres mengikuti engagement (engagement Closed = 100% = Completed); penilaian manual lama tetap dihormati
+        $engagements = $this->engagements()->get();
+        $progress = max((int) $this->overall_progress, (int) ($engagements->sortByDesc('id')->first()?->progress ?? 0));
+        $started = $progress > 0 || $engagements->contains(fn (AuditEngagement $engagement) => $engagement->status !== 'Planned');
 
         $this->status = match (true) {
             $progress >= 100 => 'Completed',

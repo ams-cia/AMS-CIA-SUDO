@@ -1,5 +1,7 @@
 <x-app-layout>
     <x-feature-banner
+        badge="PENUGASAN AUDIT · IAM 2023"
+        icon="fa-solid fa-file-signature"
         title="Surat Perintah Tugas (SPT)"
         description="Kelola, terbitkan, dan pantaulah Surat Perintah Tugas (SPT) untuk penugasan tim auditor internal Citilink Indonesia sesuai standar Internal Audit Manual (IAM) 2023."
     >
@@ -34,7 +36,7 @@
                     } }"
                 @keydown.escape.window="open = false">
                 <button type="button" @click="open = true"
-                    class="px-4 py-2.5 bg-white/15 hover:bg-white/25 text-white text-xs font-black rounded-xl border border-white/25 transition flex items-center gap-2">
+                    class="px-4 py-2.5 bg-citilinkGreen hover:bg-emerald-400 text-citilinkDarkGreen text-xs font-black rounded-xl shadow-md transition flex items-center gap-2">
                     <i class="fa-solid fa-calendar-check"></i> Add Draft Annual Audit
                 </button>
 
@@ -116,57 +118,165 @@
         </div>
     @endif
 
-    <div x-data="amsRowTable()" class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden min-h-[480px] flex flex-col justify-between">
-        <div>
-            <div class="p-4 sm:p-5 border-b border-gray-100 bg-gray-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <h3 class="font-bold text-gray-700 text-sm flex items-center gap-2">
-                    <i class="fa-solid fa-list text-citilinkDarkGreen"></i> Daftar Surat Perintah Tugas
-                </h3>
-                <div class="flex items-center gap-3">
-                    <div class="relative w-full sm:w-72">
-                        <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
-                        <input type="search" x-model="search" placeholder="Cari di tabel SPT (No, Judul, Tim, Status)..." class="w-full pl-9 pr-3 py-1.5 bg-white border border-gray-200 rounded-lg text-xs focus:ring-2 focus:ring-citilinkGreen focus:border-citilinkGreen transition shadow-2xs">
-                    </div>
-                    <span class="text-xs font-semibold text-gray-500 bg-white px-3 py-1.5 rounded-lg border border-gray-200 shrink-0 shadow-2xs">Total: {{ count($spts) }} Dokumen</span>
+    @php
+        $currentUser = auth()->user();
+        $statusMeta = [
+            'REVIEW' => ['label' => 'Review', 'icon' => 'fa-clock-rotate-left', 'text' => 'text-amber-600', 'top' => 'border-t-amber-500', 'bar' => 'border-l-amber-400'],
+            'APPROVED' => ['label' => 'Approved', 'icon' => 'fa-circle-check', 'text' => 'text-emerald-600', 'top' => 'border-t-emerald-500', 'bar' => 'border-l-emerald-300'],
+            'COMPLETED' => ['label' => 'Completed', 'icon' => 'fa-flag-checkered', 'text' => 'text-citilinkDarkGreen', 'top' => 'border-t-citilinkDarkGreen', 'bar' => 'border-l-citilinkDarkGreen'],
+        ];
+        $statusOf = fn ($spt) => $spt->isCompleted() ? 'COMPLETED' : ($spt->status === 'APPROVED' ? 'APPROVED' : 'REVIEW');
+        // Tindakan yang ditunggu dari user login: persetujuan Penanggungjawab (REVIEW) atau unggah SPT bertanda tangan (Penyelia)
+        $actionOf = fn ($spt) => match (true) {
+            $spt->isReview() && (int) $spt->penanggungjawab_id === (int) $currentUser->id => 'Menunggu persetujuan Anda',
+            $spt->status === 'APPROVED' && ! $spt->signed_file_path && $spt->isAssignedPenyelia($currentUser) => 'Unggah SPT bertanda tangan',
+            default => null,
+        };
+        $counts = $spts->countBy($statusOf);
+        $mine = $spts->filter(fn ($spt) => ! empty($spt->my_roles));
+        $myActions = $mine->filter(fn ($spt) => $actionOf($spt) !== null)->count();
+        $years = $spts->pluck('list_year')->unique()->sortDesc()->values();
+        $completedRate = $spts->count() ? (int) round(($counts['COMPLETED'] ?? 0) / $spts->count() * 100) : 0;
+    @endphp
+
+    <div x-data="sptList()" class="space-y-6">
+        {{-- Ringkasan: klik kartu untuk menyaring tabel --}}
+        <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4" data-spt-stats>
+            <button type="button" @click="status = 'All'"
+                class="text-left bg-white rounded-xl shadow-sm border border-gray-100 border-t-4 border-t-gray-400 p-4 hover:shadow-md transition"
+                :class="status === 'All' && 'ring-2 ring-citilinkGreen'">
+                <p class="text-3xl font-black text-gray-800">{{ $spts->count() }}</p>
+                <p class="mt-1 text-[11px] font-bold uppercase tracking-wider text-gray-500"><i class="fa-solid fa-file-lines mr-1"></i> Total SPT</p>
+            </button>
+            @foreach ($statusMeta as $key => $meta)
+                <button type="button" @click="status = @js($key)"
+                    class="text-left bg-white rounded-xl shadow-sm border border-gray-100 border-t-4 {{ $meta['top'] }} p-4 hover:shadow-md transition"
+                    :class="status === @js($key) && 'ring-2 ring-citilinkGreen'">
+                    <p class="text-3xl font-black {{ $meta['text'] }}">{{ $counts[$key] ?? 0 }}</p>
+                    <p class="mt-1 text-[11px] font-bold uppercase tracking-wider text-gray-500"><i class="fa-solid {{ $meta['icon'] }} mr-1"></i> {{ $meta['label'] }}</p>
+                    @if ($key === 'APPROVED')
+                        <p class="mt-0.5 text-[10px] text-gray-400">menunggu SPT bertanda tangan</p>
+                    @endif
+                </button>
+            @endforeach
+            {{-- Ringkasan saja (bukan filter): seluruh SPT tetap tampil, milik user di urutan teratas --}}
+            <div data-spt-mine-card
+                class="col-span-2 md:col-span-1 bg-gradient-to-br from-citilinkDarkGreen to-emerald-700 rounded-xl shadow-sm p-4 text-white">
+                <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-100"><i class="fa-solid fa-user-check mr-1"></i> SPT Saya</p>
+                <p class="mt-1 text-3xl font-black">{{ $mine->count() }}</p>
+                <p class="mt-1.5 text-[10px] text-emerald-100">
+                    @if ($myActions)
+                        <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-400 text-amber-950 font-bold"><i class="fa-solid fa-bell"></i> {{ $myActions }} perlu tindakan Anda</span>
+                    @else
+                        Anda terlibat sebagai Penanggungjawab / Penyelia / Tim
+                    @endif
+                </p>
+                <div class="mt-2 h-1.5 rounded-full bg-white/20 overflow-hidden" title="{{ $completedRate }}% SPT Completed">
+                    <div class="h-full rounded-full bg-citilinkGreen" style="width: {{ $completedRate }}%"></div>
                 </div>
+                <p class="mt-1 text-[10px] text-emerald-100">{{ $completedRate }}% seluruh SPT sudah Completed</p>
+            </div>
+        </div>
+
+        <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+            {{-- Panel filter --}}
+            <div class="p-4 border-b border-gray-100 bg-gray-50 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <h3 class="font-bold text-gray-700 text-sm"><i class="fa-solid fa-list mr-2 text-citilinkDarkGreen"></i> Daftar Surat Perintah Tugas</h3>
+                    <span class="text-xs text-gray-500">Menampilkan <strong class="text-gray-700" x-text="matches.length">{{ $spts->count() }}</strong> dari {{ $spts->count() }} SPT</span>
+                </div>
+                <div class="flex flex-col lg:flex-row gap-3">
+                    <div class="relative flex-1">
+                        <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
+                        <input type="search" x-model="search" placeholder="Cari No. SPT, judul, Group Divisi, tim, atau status..." aria-label="Cari SPT"
+                            class="w-full pl-8 border border-gray-200 rounded-lg text-xs py-2 focus:ring-1 focus:ring-citilinkGreen focus:border-citilinkGreen">
+                    </div>
+                    <select x-model="year" aria-label="Filter Tahun"
+                        class="lg:w-40 border border-gray-200 rounded-lg text-xs py-2 pl-3 pr-8 focus:ring-1 focus:ring-citilinkGreen focus:border-citilinkGreen">
+                        <option value="">Semua Tahun</option>
+                        @foreach ($years as $option)
+                            <option value="{{ $option }}">Tahun {{ $option }}</option>
+                        @endforeach
+                    </select>
+                    <div class="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Filter status">
+                        @foreach (['All' => ['Semua', $spts->count()], 'REVIEW' => ['Review', $counts['REVIEW'] ?? 0], 'APPROVED' => ['Approved', $counts['APPROVED'] ?? 0], 'COMPLETED' => ['Completed', $counts['COMPLETED'] ?? 0]] as $key => [$label, $value])
+                            <button type="button" @click="status = @js($key)" role="tab" :aria-selected="status === @js($key)"
+                                class="px-3 py-1.5 rounded-lg text-[11px] font-bold border transition"
+                                :class="status === @js($key) ? 'bg-citilinkDarkGreen text-white border-citilinkDarkGreen' : 'bg-white text-gray-600 border-gray-200 hover:border-citilinkGreen'">
+                                {{ $label }} <span class="ml-1 opacity-70">{{ $value }}</span>
+                            </button>
+                        @endforeach
+                        <button type="button" @click="search = ''; status = 'All'; year = ''" x-show="search || status !== 'All' || year" x-cloak
+                            class="px-3 py-1.5 bg-white border border-gray-200 hover:border-red-300 hover:text-red-600 text-gray-600 text-[11px] font-bold rounded-lg transition">
+                            <i class="fa-solid fa-xmark mr-1"></i> Reset
+                        </button>
+                    </div>
+                </div>
+                @if ($mine->isNotEmpty())
+                    <p class="text-[11px] text-gray-500"><i class="fa-solid fa-thumbtack mr-1 text-emerald-600"></i> Seluruh SPT ditampilkan: SPT tempat Anda terlibat ({{ $mine->count() }}) paling atas, lalu SPT lainnya — masing-masing diurutkan dari tahun terbaru.</p>
+                @endif
             </div>
 
             <div class="overflow-x-auto">
                 <table class="w-full text-left border-collapse">
                     <thead>
                         <tr class="bg-gray-100/70 border-b border-gray-200 text-[11px] font-bold text-gray-600 uppercase tracking-wider">
-                            <th class="py-4 px-6">No. SPT</th>
-                            <th class="py-4 px-6">Perihal / Judul Audit</th>
-                            <th class="py-4 px-6">Group Divisi</th>
-                            <th class="py-4 px-6">Tanggal Penugasan</th>
-                            <th class="py-4 px-6">Penyelia</th>
-                            <th class="py-4 px-6">Ditugaskan Oleh</th>
-                            <th class="py-4 px-6">Status</th>
-                            <th class="py-4 px-6">SPT Bertanda Tangan</th>
-                            <th class="py-4 px-6 text-center">Aksi</th>
+                            <th class="py-3 px-4">No. SPT</th>
+                            <th class="py-3 px-4 min-w-[16rem]">Perihal / Judul Audit</th>
+                            <th class="py-3 px-4">Penyelia</th>
+                            <th class="py-3 px-4">Ditugaskan Oleh</th>
+                            <th class="py-3 px-4">Status</th>
+                            <th class="py-3 px-4">SPT Bertanda Tangan</th>
+                            <th class="py-3 px-4 text-center">Aksi</th>
                         </tr>
                     </thead>
                     <tbody data-pager-rows class="divide-y divide-gray-100 text-xs text-gray-700">
                         @forelse($spts as $spt)
                             @php
-                                $currentUser = auth()->user();
                                 $isApprover = $spt->isApprover($currentUser);
                                 $canReview = $spt->isReviewParticipant($currentUser);
+                                $key = $statusOf($spt);
+                                $action = $actionOf($spt);
+                                $isMine = ! empty($spt->my_roles);
                             @endphp
-                            <tr class="hover:bg-gray-50/80 transition">
-                                <td class="py-4 px-6 font-mono font-bold text-citilinkDarkGreen">{{ $spt->nomor_surat }}</td>
-                                <td class="py-4 px-6 font-semibold text-gray-900">{{ $spt->perihal ?? 'Audit Internal Operasional' }}</td>
-                                <td class="py-4 px-6">
-                                    @if ($spt->department)
-                                        {{ $spt->department->name }}
+                            <tr class="transition border-l-4 {{ $statusMeta[$key]['bar'] }} {{ $isMine ? 'bg-emerald-50/40 hover:bg-emerald-50' : 'hover:bg-gray-50' }}"
+                                data-status="{{ $key }}" data-year="{{ $spt->list_year }}" data-mine="{{ $isMine ? '1' : '0' }}">
+                                <td class="py-3 px-4 align-top whitespace-nowrap">
+                                    @if ($spt->canView($currentUser))
+                                        <a href="{{ route('spt.show', $spt->id) }}" class="font-mono font-bold text-citilinkDarkGreen hover:underline">{{ $spt->nomor_surat }}</a>
                                     @else
-                                        <span class="text-gray-400 italic">Belum ditentukan</span>
+                                        <span class="font-mono font-bold text-citilinkDarkGreen">{{ $spt->nomor_surat }}</span>
+                                    @endif
+                                    <div class="mt-1 flex items-center gap-1.5">
+                                        <span class="px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 font-bold text-[10px]">FY {{ $spt->list_year }}</span>
+                                        @if ($spt->tipe_spt)
+                                            <span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold text-[10px]">{{ $spt->tipe_spt }}</span>
+                                        @endif
+                                    </div>
+                                    <p class="mt-1 text-[10px] text-gray-500"><i class="fa-regular fa-calendar mr-1 text-gray-400"></i>{{ $spt->tanggal_surat?->locale('id')->translatedFormat('d M Y') ?? '-' }}</p>
+                                </td>
+                                <td class="py-3 px-4 align-top">
+                                    <p class="font-bold text-gray-900 leading-snug">{{ $spt->perihal ?? 'Audit Internal Operasional' }}</p>
+                                    <p class="mt-1 text-[10px] text-gray-500">
+                                        <i class="fa-solid fa-building mr-1 text-gray-400"></i>
+                                        @if ($spt->department)
+                                            {{ $spt->department->name }}
+                                        @else
+                                            <span class="italic text-gray-400">Group Divisi belum ditentukan</span>
+                                        @endif
+                                    </p>
+                                    @if ($isMine || $action)
+                                        <div class="mt-1.5 flex flex-wrap items-center gap-1">
+                                            @foreach ($spt->my_roles as $role)
+                                                <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-bold text-[10px]"><i class="fa-solid fa-user-check text-[9px]"></i> Anda: {{ $role }}</span>
+                                            @endforeach
+                                            @if ($action)
+                                                <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 font-bold text-[10px]"><i class="fa-solid fa-bell text-[9px]"></i> {{ $action }}</span>
+                                            @endif
+                                        </div>
                                     @endif
                                 </td>
-                                <td class="py-4 px-6 whitespace-nowrap">
-                                    {{ \Carbon\Carbon::parse($spt->tanggal_surat)->format('d M Y') }}
-                                </td>
-                                <td class="py-4 px-6">
+                                <td class="py-3 px-4 align-top">
                                     @if ($spt->penyelia)
                                         <div class="flex items-center gap-2.5 min-w-[12rem]">
                                             <x-user-avatar :user="$spt->penyelia" class="h-8 w-8 rounded-full text-[10px]" />
@@ -180,15 +290,18 @@
                                     @else
                                         <span class="text-gray-400 italic">Belum ditentukan</span>
                                     @endif
+                                    @if ($spt->ketuaTim)
+                                        <p class="mt-1.5 text-[10px] text-gray-500"><i class="fa-solid fa-user-group mr-1 text-gray-400"></i>Ketua Tim: <span class="font-semibold text-gray-700">{{ $spt->ketuaTim->name }}</span>@if ($spt->anggotaTim->isNotEmpty()) <span class="text-gray-400">+{{ $spt->anggotaTim->count() }} anggota</span>@endif</p>
+                                    @endif
                                 </td>
-                                <td class="py-4 px-6 min-w-[9rem]">
+                                <td class="py-3 px-4 align-top min-w-[9rem]">
                                     @if ($spt->ditugaskan_oleh)
                                         <span class="font-semibold text-gray-800">{{ $spt->ditugaskan_oleh }}</span>
                                     @else
                                         <span class="text-gray-400">—</span>
                                     @endif
                                 </td>
-                                <td class="py-4 px-6">
+                                <td class="py-3 px-4 align-top">
                                     @if ($spt->isCompleted())
                                         <span class="inline-flex items-center gap-[0.4em] whitespace-nowrap leading-none bg-citilinkDarkGreen text-white font-bold px-[0.9em] py-[0.5em] rounded-full text-[10px]"><i class="fa-solid fa-flag-checkered w-[1em] text-[1em] leading-none text-center"></i><span>COMPLETED</span></span>
                                     @elseif($spt->status === 'APPROVED')
@@ -201,27 +314,27 @@
                                     @endif
                                 </td>
                                 {{-- SPT bertanda tangan basah: diunggah Penyelia SPT setelah SPT disetujui (→ Completed) --}}
-                                <td class="py-4 px-6 min-w-[10rem]" data-spt-signed>
+                                <td class="py-3 px-4 align-top min-w-[10rem]" data-spt-signed>
                                     @if ($spt->signed_file_path)
                                         <a href="{{ route('spt.signed', $spt) }}" target="_blank" class="inline-flex items-center gap-1.5 font-semibold text-citilinkDarkGreen hover:underline" title="{{ $spt->signed_file_name }}">
                                             <i class="fa-solid fa-file-signature"></i> Lihat File
                                         </a>
                                         <div class="text-[10px] text-gray-400 mt-0.5">{{ $spt->signed_uploaded_at?->locale('id')->translatedFormat('d M Y H:i') }}</div>
-                                        @if ($spt->canUploadSigned(auth()->user()))
+                                        @if ($spt->canUploadSigned($currentUser))
                                             <form method="POST" action="{{ route('spt.signed.store', $spt) }}" enctype="multipart/form-data" class="inline">
                                                 @csrf
                                                 <label class="inline-flex items-center gap-1 text-[10px] font-semibold text-gray-500 hover:text-citilinkDarkGreen cursor-pointer whitespace-nowrap">
                                                     <i class="fa-solid fa-rotate"></i> Ganti file
-                                                    <input type="file" name="signed_file" accept=".pdf,.png,.jpg,.jpeg" class="hidden" onchange="this.form.submit()">
+                                                    <input type="file" name="signed_file" accept=".pdf,.png,.jpg,.jpeg" class="hidden" onchange="this.form.requestSubmit()">
                                                 </label>
                                             </form>
                                         @endif
-                                    @elseif ($spt->canUploadSigned(auth()->user()))
+                                    @elseif ($spt->canUploadSigned($currentUser))
                                         <form method="POST" action="{{ route('spt.signed.store', $spt) }}" enctype="multipart/form-data" class="inline">
                                             @csrf
                                             <label class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-citilinkDarkGreen hover:bg-emerald-800 text-white font-bold rounded-lg text-[11px] cursor-pointer whitespace-nowrap transition">
                                                 <i class="fa-solid fa-upload"></i> Upload SPT TTD
-                                                <input type="file" name="signed_file" accept=".pdf,.png,.jpg,.jpeg" class="hidden" onchange="this.form.submit()">
+                                                <input type="file" name="signed_file" accept=".pdf,.png,.jpg,.jpeg" class="hidden" onchange="this.form.requestSubmit()">
                                             </label>
                                         </form>
                                         <div class="text-[10px] text-gray-400 mt-1">PDF / PNG / JPG, maks. 10 MB</div>
@@ -231,10 +344,10 @@
                                         <span class="text-gray-400">—</span>
                                     @endif
                                 </td>
-                                <td class="py-4 px-6 text-center">
+                                <td class="py-3 px-4 align-top text-center">
                                     @if($spt->status === 'APPROVED')
-                                        <a href="{{ route('spt.show', $spt->id) }}" class="inline-flex items-center gap-1.5 px-3.5 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold rounded-lg transition text-[11px]">
-                                            <i class="fa-solid fa-eye text-blue-600"></i> Cetak / Detail
+                                        <a href="{{ route('spt.show', $spt->id) }}" class="inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 bg-white border border-gray-200 hover:border-citilinkGreen hover:bg-emerald-50 text-gray-700 font-semibold rounded-lg transition text-[11px]">
+                                            <i class="fa-solid fa-eye text-citilinkDarkGreen"></i> Cetak / Detail
                                         </a>
                                     @else
                                         @if($canReview)
@@ -245,14 +358,14 @@
                                                 @if($isApprover)
                                                 <form action="{{ route('spt.approve', $spt->id) }}" method="POST" class="inline">
                                                     @csrf
-                                                    <button type="submit" onclick="return confirm('Apakah Anda yakin ingin menyetujui (Approve) SPT ini?')" class="inline-flex items-center gap-1 px-3 py-1.5 bg-citilinkGreen hover:bg-emerald-400 text-citilinkDarkGreen font-bold rounded-lg transition text-[11px] shadow-sm cursor-pointer">
+                                                    <button type="submit" data-confirm="Apakah Anda yakin ingin menyetujui (Approve) SPT ini?" class="inline-flex items-center gap-1 whitespace-nowrap px-3 py-1.5 bg-citilinkGreen hover:bg-emerald-400 text-citilinkDarkGreen font-bold rounded-lg transition text-[11px] shadow-sm cursor-pointer">
                                                         <i class="fa-solid fa-check-double"></i> Setujui
                                                     </button>
                                                 </form>
                                                 @endif
                                             </div>
                                         @else
-                                            <button type="button" disabled title="Menunggu Approval Penanggungjawab" class="inline-flex items-center gap-1.5 px-3.5 py-2 bg-gray-100 text-gray-400 font-semibold rounded-lg text-[11px] cursor-not-allowed opacity-60">
+                                            <button type="button" disabled title="Menunggu Approval Penanggungjawab" class="inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 bg-gray-100 text-gray-400 font-semibold rounded-lg text-[11px] cursor-not-allowed opacity-60">
                                                 <i class="fa-solid fa-lock text-gray-400"></i> Cetak / Detail
                                             </button>
                                         @endif
@@ -260,7 +373,7 @@
                                     {{-- Edit SPT hanya dari dalam halaman review / detail; di daftar hanya Hapus (Administrator) --}}
                                     @can('manage-data')
                                         <div class="mt-2 flex items-center justify-center gap-2">
-                                            <form action="{{ route('spt.destroy', $spt) }}" method="POST" class="inline" onsubmit="return confirm(@js("Hapus SPT {$spt->nomor_surat}?"))">
+                                            <form action="{{ route('spt.destroy', $spt) }}" method="POST" class="inline" data-confirm="{{ "Hapus SPT {$spt->nomor_surat}?" }}">
                                                 @csrf
                                                 @method('DELETE')
                                                 <button type="submit" class="inline-flex items-center gap-1 px-3 py-1.5 bg-white border border-red-200 hover:bg-red-50 text-red-600 font-semibold rounded-lg transition text-[11px]">
@@ -273,21 +386,61 @@
                             </tr>
                         @empty
                             <tr data-pager-skip>
-                                <td colspan="9" class="text-center py-24 text-gray-400">
+                                <td colspan="7" class="text-center py-20 text-gray-400">
                                     <div class="w-16 h-16 rounded-full bg-gray-100 mx-auto flex items-center justify-center">
                                         <i class="fa-regular fa-folder-open text-3xl text-gray-400"></i>
                                     </div>
+                                    <p class="mt-3 text-sm">Belum ada SPT. Buat lewat tombol "Add Draft Annual Audit".</p>
                                 </td>
                             </tr>
                         @endforelse
                         <tr data-pager-skip x-show="rows.length && !matches.length" x-cloak>
-                            <td colspan="9" class="text-center py-12 text-sm text-gray-400">Tidak ada SPT yang cocok dengan pencarian.</td>
+                            <td colspan="7" class="text-center py-12 text-sm text-gray-400">
+                                <i class="fa-solid fa-filter-circle-xmark text-2xl text-gray-300 mb-2 block"></i>
+                                Tidak ada SPT yang cocok dengan pencarian / filter ini.
+                            </td>
                         </tr>
                     </tbody>
                 </table>
             </div>
-        </div>
 
-        <x-table-pager items="matches" label="SPT" />
+            <x-table-pager items="matches" label="SPT" />
+        </div>
     </div>
+
+    <script>
+        // Daftar SPT: pencarian + filter status / tahun / SPT Saya, 10 baris per halaman (urutan baris dari server)
+        window.sptList = function () {
+            return {
+                search: '',
+                status: 'All',
+                year: '',
+                rows: [],
+                pager: window.amsPager(),
+
+                init() {
+                    const body = this.$el.querySelector('[data-pager-rows]');
+                    this.rows = body ? Array.from(body.children).filter((row) => !row.hasAttribute('data-pager-skip')) : [];
+                    // Ganti filter → kembali ke halaman 1
+                    this.$watch('search', () => { this.pager.page = 1; });
+                    this.$watch('status', () => { this.pager.page = 1; });
+                    this.$watch('year', () => { this.pager.page = 1; });
+                    window.Alpine.effect(() => this.render());
+                },
+
+                get matches() {
+                    const query = this.search.trim().toLowerCase();
+
+                    return this.rows.filter((row) => (this.status === 'All' || row.dataset.status === this.status)
+                        && (!this.year || row.dataset.year === String(this.year))
+                        && (!query || row.textContent.replace(/\s+/g, ' ').toLowerCase().includes(query)));
+                },
+
+                render() {
+                    const visible = new Set(this.pager.slice(this.matches));
+                    this.rows.forEach((row) => { row.style.display = visible.has(row) ? '' : 'none'; });
+                },
+            };
+        };
+    </script>
 </x-app-layout>

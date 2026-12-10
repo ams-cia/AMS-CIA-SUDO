@@ -6,6 +6,7 @@
         description="Seluruh ganti kode, pemekaran, peleburan / penyatuan, pindah direktorat, penonaktifan, dan pengaktifan kembali Group Divisi — dengan No. SK, tanggal efektif, catatan, dan pencatatnya."
     >
         <x-slot name="actions">
+            @include('backend.partials.export-button', ['dataset' => 'structure-changes'])
             <a href="{{ route('backend.departments.index') }}" class="px-4 py-2.5 bg-white/15 hover:bg-white/25 text-white text-xs font-bold rounded-xl transition flex items-center gap-2 border border-white/20">
                 <i class="fa-solid fa-building"></i> Group Divisi
             </a>

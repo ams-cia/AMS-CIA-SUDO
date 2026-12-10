@@ -39,7 +39,7 @@ class SmokeTest extends TestCase
     private const SKIPPED = ['logout', 'verification.verify', 'password.reset', 'storage.local', 'notifications.open'];
 
     /** Rute yang wajar menjawab 404 pada data contoh (user tanpa foto profil, kertas kerja tanpa lampiran). */
-    private const MAY_BE_MISSING = ['users.photo', 'lhps.images.show', 'lhps.surat-kuasa', 'spt.signed', 'audit-programs.signed'];
+    private const MAY_BE_MISSING = ['users.photo', 'lhps.images.show', 'lhps.surat-kuasa', 'spt.signed', 'audit-programs.signed', 'lhps.signed'];
 
     protected function setUp(): void
     {
@@ -68,7 +68,7 @@ class SmokeTest extends TestCase
         // Temuan yang melewati target, agar daftar overdue di dashboard terisi
         Finding::create([
             'audit_engagement_id' => $engagement->id, 'title' => 'Temuan lewat target', 'department_id' => $engagement->department_id,
-            'severity' => 'CRITICAL', 'status' => 'DTS_ISSUED', 'target_selesai' => '2026-09-01', 'created_by' => $admin->id,
+            'severity' => 'HIGH', 'status' => 'DTS_ISSUED', 'target_selesai' => '2026-09-01', 'created_by' => $admin->id,
         ]);
 
         // Prosedur Audit Program (modul Audit Program menampilkan prosedur per engagement)
@@ -93,6 +93,13 @@ class SmokeTest extends TestCase
             'status' => 'Final', 'document_date' => '2026-02-15', 'file' => UploadedFile::fake()->create('bukti.pdf', 120, 'application/pdf'),
         ])->assertSessionHasNoErrors();
 
+        // Dokumen Audit Bank SPT (file versi aktif)
+        $bankDocument = \App\Models\BankDocument::create([
+            'spt_id' => $spt->id, 'category_id' => \App\Models\BankDocumentCategory::where('code', 'SOP')->value('id'),
+            'title' => 'SOP Pengadaan', 'created_by' => $admin->id,
+        ]);
+        $bankVersion = \App\Support\AuditBank::storeVersion($bankDocument, UploadedFile::fake()->create('kkp-final.pdf', 20, 'application/pdf'), $admin);
+
         $importLog = RiskImportLog::create([
             'file_name' => 'risiko.xlsx', 'total_rows' => 2, 'valid_rows' => 1, 'error_rows' => 1,
             'status' => RiskImportLog::STATUS_FAILED, 'uploaded_by' => $admin->id, 'uploaded_at' => now(),
@@ -113,7 +120,17 @@ class SmokeTest extends TestCase
             'auditProgram' => $procedure->id,
             'finding' => $finding->id,
             'recommendation' => $recommendation->id,
+            'code' => Recommendation::groupCode($recommendation->rec_code), // detail seluruh rekomendasi satu audit
+            'dataset' => 'users', // export Excel backend
+            // Perubahan Format Surat (backend): cabang, jenis surat dengan draft, dan gambar format
+            'group' => 'kkp',
+            'type' => tap('kkp', fn ($type) => \App\Models\DocumentFormat::create(\App\Support\Formats\DocumentFormats::type($type)->starter() + ['type' => $type, 'name' => 'Draft uji'])),
+            'name' => tap(str_repeat('a', 40).'.png', fn ($name) => Storage::disk('local')->put('format-images/'.$name, 'isi')),
             'document' => AuditDocument::firstOrFail()->id,
+            // Revisi lama dokumen di menu Documents
+            'revision' => tap(AuditDocument::firstOrFail(), fn ($doc) => Storage::disk('local')->put('audit-documents/revisi.pdf', 'isi'))->revisions()->create([
+                'revision' => 1, 'file_path' => 'audit-documents/revisi.pdf', 'file_name' => 'revisi.pdf', 'file_size' => 3, 'saved_by' => $admin->id, 'saved_at' => now(),
+            ])->id,
             'lhp' => Lhp::firstOrFail()->id,
             'file' => 'contoh.png',
             'batl' => Batl::create([
@@ -125,6 +142,9 @@ class SmokeTest extends TestCase
             'audit_plan' => AuditPlan::firstOrFail()->id,
             'user' => $admin->id,
             'log' => $importLog->id,
+            'bankDocument' => $bankDocument->id,
+            'version' => $bankVersion->id,
+            'category' => \App\Models\BankDocumentCategory::firstOrFail()->id,
         ];
 
         return [$admin, $ids];
@@ -199,7 +219,9 @@ class SmokeTest extends TestCase
 
     public function test_main_pages_show_their_data_for_admin(): void
     {
-        [$admin] = $this->seedEverything();
+        $this->seedEverything();
+        // Dokumen audit hanya untuk nama di SPT; Super Admin melihat semuanya
+        $admin = User::role(User::SUPER_ADMIN_ROLE)->first() ?? $this->superAdmin();
 
         // Halaman utama tiap modul terbuka (200) dan menampilkan data contoh yang baru dibuat
         $pages = [
@@ -212,7 +234,8 @@ class SmokeTest extends TestCase
             'audit-programs.index' => 'Account Payable',
             'working-papers.index' => 'KKP-2026-001',
             'findings.index' => 'Keterlambatan Rekonsiliasi Dokumen Manifest Flight Ops',
-            'audit-bank.index' => 'Keterlambatan Rekonsiliasi Dokumen Manifest Flight Ops',
+            'findings.bank' => 'Keterlambatan Rekonsiliasi Dokumen Manifest Flight Ops',
+            'audit-bank.index' => 'Audit Bank',
             'recommendations.index' => 'Memperketat monitoring harian',
             'tindak-lanjut.index' => 'Keterlambatan Rekonsiliasi Dokumen Manifest Flight Ops',
             'documents.index' => 'Bukti Audit',

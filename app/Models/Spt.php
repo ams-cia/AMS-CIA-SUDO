@@ -2,16 +2,25 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\SyncsEngagementStage;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Collection;
 
 class Spt extends Model
 {
     use SoftDeletes;
+    use SyncsEngagementStage;
+
+    /** Engagement SPT ini; tahapnya disinkronkan saat SPT disimpan (SPT disetujui → tahap Audit Program). */
+    public function stageEngagements(): Collection
+    {
+        return $this->engagements()->get();
+    }
 
     protected $guarded = [];
 
@@ -49,6 +58,18 @@ class Spt extends Model
     public function engagements(): HasMany
     {
         return $this->hasMany(AuditEngagement::class);
+    }
+
+    /** Dokumen Audit Bank SPT ini (termasuk yang diarsipkan). */
+    public function bankDocuments(): HasMany
+    {
+        return $this->hasMany(BankDocument::class);
+    }
+
+    /** Deskripsi & status arsip SPT di Audit Bank. */
+    public function bankProfile(): HasOne
+    {
+        return $this->hasOne(BankSptProfile::class);
     }
 
     /** Annual Audit asal (bila SPT dibuat dari draft Annual Audit). */
@@ -317,6 +338,46 @@ class Spt extends Model
             'kind' => 'edit',
             'body' => 'Mengubah '.implode(', ', $labels).'.',
         ]);
+    }
+
+    /** Tahun SPT untuk daftar: tahun Annual Audit asal, tahun pada nomor surat (…/2025), atau tahun tanggal surat. */
+    public function listYear(): int
+    {
+        if ($this->audit_plan_id && $this->auditPlan?->fiscal_year) {
+            return (int) $this->auditPlan->fiscal_year;
+        }
+        if (preg_match('~/((?:19|20)\d{2})\s*$~', (string) $this->nomor_surat, $match)) {
+            return (int) $match[1];
+        }
+
+        return (int) ($this->tanggal_surat?->year ?? $this->created_at?->year ?? date('Y'));
+    }
+
+    /**
+     * Peran user pada SPT ini (Penanggungjawab, Penyelia, Ketua Tim, Anggota Tim, Pembuat SPT); kosong = tidak terlibat.
+     *
+     * @return array<int, string>
+     */
+    public function rolesOf(User $user): array
+    {
+        $roles = [];
+        if ((int) $this->penanggungjawab_id === (int) $user->id) {
+            $roles[] = 'Penanggungjawab';
+        }
+        if ($this->isAssignedPenyelia($user)) {
+            $roles[] = 'Penyelia';
+        }
+        if ((int) $this->ketua_tim_id === (int) $user->id) {
+            $roles[] = 'Ketua Tim';
+        }
+        if ($this->anggotaTim->contains('id', $user->id)) {
+            $roles[] = 'Anggota Tim';
+        }
+        if ($roles === [] && (int) $this->created_by === (int) $user->id) {
+            $roles[] = 'Pembuat SPT';
+        }
+
+        return $roles;
     }
 
     /** Label peran user pada SPT ini (ditampilkan di kartu komentar). */

@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-/** Komentar reviu Audit Program (ala Google Docs), sama seperti komentar review draft SPT & KKP. */
+/** Komentar tinjauan Audit Program (ala Google Docs), sama seperti komentar review draft SPT & KKP. */
 class AuditProcedureComment extends Model
 {
     use AnchorsToText;

@@ -14,17 +14,15 @@ return [
         'Tanpa Biaya (Non-Budget)',
     ],
 
-    /** Klasifikasi Temuan (menggantikan field Proses). */
+    /**
+     * Klasifikasi Temuan sesuai template DTS revisi (Compliance / Process / Technology / People).
+     * Temuan lama dengan klasifikasi sebelumnya tetap valid saat diubah (nilai tersimpan ikut menjadi pilihan).
+     */
     'classifications' => [
-        'Kelemahan Sistem Pengendalian Intern',
-        'Ketidakpatuhan terhadap Ketentuan / SOP',
-        'Kerugian Perusahaan',
-        'Potensi Kerugian Perusahaan',
-        'Kekurangan Penerimaan / Pendapatan',
-        'Ketidakhematan / Pemborosan',
-        'Ketidakefisienan',
-        'Ketidakefektifan',
-        'Administrasi',
+        'Compliance',
+        'Process',
+        'Technology',
+        'People',
     ],
 
     /** Field tambahan setelah Klasifikasi Temuan — nama & fungsi menyesuaikan kebutuhan proses bisnis. */

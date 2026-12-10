@@ -1,201 +1,155 @@
-@use('App\Models\Finding')
 <x-app-layout>
     @php
-        $levelClasses = [
-            'Critical' => 'bg-red-100 text-red-700',
-            'High' => 'bg-orange-50 text-orange-700',
-            'Medium' => 'bg-amber-100 text-amber-800',
-            'Low' => 'bg-green-50 text-green-700',
+        $statusClasses = [
+            'Completed' => 'bg-emerald-50 text-emerald-700 border-emerald-200',
+            'Approved' => 'bg-sky-50 text-sky-700 border-sky-200',
+            'Arsip' => 'bg-gray-100 text-gray-600 border-gray-200',
         ];
-        $levelBars = ['Critical' => 'border-l-red-600', 'High' => 'border-l-orange-500', 'Medium' => 'border-l-amber-400', 'Low' => 'border-l-green-500'];
-        $select = 'bg-white border border-gray-200 rounded-lg text-sm py-2 focus:border-citilinkGreen focus:ring-citilinkGreen';
+        $complete = $rows->filter(fn ($r) => $r['total'] > 0 && $r['available'] === $r['total'])->count();
+        $average = $rows->count() ? round($rows->avg('percent'), 2) : 0;
     @endphp
 
     <x-feature-banner
         badge="AUDIT BANK"
         icon="fa-solid fa-building-columns"
         title="Audit Bank"
-        description="Bank data temuan audit lintas engagement dan tahun — referensi kondisi, kriteria, sebab, rekomendasi, dan lampiran temuan terdahulu per Direktorat, Group Divisi, Klasifikasi Temuan, Risk Level, dan Audit Finding."
+        description="Repositori dokumen audit historis per SPT — KKP, DTS, LHP, Exsum, MTL, BATL terhubung otomatis dari menunya, ditambah Data Pendukung (SOP, Manual, dokumen lainnya) yang diunggah, dengan pemantauan kelengkapan dokumen."
     >
-        <x-slot name="actions">
-            <a href="{{ route('findings.index') }}" class="px-4 py-2 bg-white/15 hover:bg-white/25 text-white text-xs font-bold rounded-xl transition flex items-center gap-1.5 border border-white/20">
-                <i class="fa-solid fa-magnifying-glass-chart"></i> Daftar Temuan Sementara
-            </a>
-        </x-slot>
+        @if ($canManageCategories || $canCreateSpt)
+            <x-slot name="actions">
+                @if ($canManageCategories)
+                    <a href="{{ route('audit-bank.categories.index') }}" class="px-4 py-2 bg-white/15 hover:bg-white/25 text-white text-xs font-bold rounded-xl transition flex items-center gap-1.5 border border-white/20">
+                        <i class="fa-solid fa-sliders"></i> Kategori Dokumen
+                    </a>
+                @endif
+                @if ($canCreateSpt)
+                    <a href="{{ route('spt.create') }}" class="px-4 py-2.5 bg-citilinkGreen hover:bg-emerald-400 text-citilinkDarkGreen text-xs font-black rounded-xl shadow-md transition flex items-center gap-2">
+                        <i class="fa-solid fa-plus"></i> Tambah SPT
+                    </a>
+                @endif
+            </x-slot>
+        @endif
     </x-feature-banner>
 
-    <div x-data="auditBank(@js(['rows' => $rows]))" class="space-y-5">
+    <div x-data="auditBankList(@js(['rows' => $rows]))" class="space-y-5">
         <!-- Ringkasan -->
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            <div class="grid grid-cols-2 gap-4">
-                <div class="bg-white rounded-xl border border-gray-200 border-t-4 border-t-citilinkDarkGreen shadow-sm px-5 py-4">
-                    <p class="text-3xl font-black text-citilinkDarkGreen">{{ $rows->count() }}</p>
-                    <p class="text-xs text-gray-500 mt-1">Temuan di Bank</p>
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            @foreach ([
+                ['SPT di Audit Bank', $rows->where('archived', false)->count(), 'text-citilinkDarkGreen', 'border-t-citilinkDarkGreen'],
+                ['Dokumen Audit Terhubung', $rows->sum('documents'), 'text-sky-700', 'border-t-sky-600'],
+                ['SPT Dokumen Lengkap', $complete, 'text-emerald-700', 'border-t-emerald-500'],
+                ['Rata-rata Kelengkapan', number_format($average, 2, ',', '.').'%', 'text-amber-600', 'border-t-amber-500'],
+            ] as [$label, $value, $text, $border])
+                <div class="bg-white rounded-xl border border-gray-200 border-t-4 {{ $border }} shadow-sm px-5 py-4">
+                    <p class="text-3xl font-black {{ $text }} tabular-nums">{{ $value }}</p>
+                    <p class="text-xs text-gray-500 mt-1">{{ $label }}</p>
                 </div>
-                <div class="bg-white rounded-xl border border-gray-200 border-t-4 border-t-sky-600 shadow-sm px-5 py-4">
-                    <p class="text-3xl font-black text-sky-700">{{ $engagementCount }}</p>
-                    <p class="text-xs text-gray-500 mt-1">Engagement</p>
-                </div>
-                <div class="col-span-2 bg-white rounded-xl border border-gray-200 border-t-4 border-t-amber-500 shadow-sm px-5 py-4">
-                    <p class="text-3xl font-black text-amber-600" x-text="filtered.length"></p>
-                    <p class="text-xs text-gray-500 mt-1">Sesuai filter</p>
-                </div>
-            </div>
-            <div class="lg:col-span-2 bg-white rounded-xl border border-gray-200 shadow-sm p-5">
-                <p class="text-[10px] font-bold tracking-wider text-gray-400 uppercase mb-3">Temuan per Klasifikasi</p>
-                @forelse ($byClassification as $label => $count)
-                    <button type="button" @click="classification = classification === @js($label) ? '' : @js($label)"
-                        class="w-full flex items-center gap-3 py-1 text-xs text-left group">
-                        <span class="w-56 shrink-0 truncate text-gray-700 group-hover:text-citilinkDarkGreen" :class="classification === @js($label) && 'font-bold text-citilinkDarkGreen'">{{ $label }}</span>
-                        <span class="flex-1 h-2 rounded-full bg-gray-100 overflow-hidden">
-                            <span class="block h-full rounded-full bg-citilinkDarkGreen" style="width: {{ round($count / max($byClassification->max(), 1) * 100) }}%"></span>
-                        </span>
-                        <span class="w-8 text-right font-bold text-gray-800">{{ $count }}</span>
-                    </button>
-                @empty
-                    <p class="text-xs text-gray-400">Belum ada temuan yang diklasifikasikan.</p>
-                @endforelse
-            </div>
+            @endforeach
         </div>
 
         <!-- Filter -->
-        <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-4 space-y-3">
-            <div class="relative">
+        <div class="flex flex-wrap items-center gap-2">
+            <div class="relative flex-1 min-w-[14rem]">
                 <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
-                <input type="search" x-model="search" placeholder="Cari judul, kondisi, kriteria, sebab, rekomendasi, engagement..."
+                <input type="search" x-model="search" placeholder="Cari nomor SPT atau judul audit..."
                     class="w-full pl-9 pr-3 py-2 bg-white border border-gray-200 rounded-lg text-sm focus:border-citilinkGreen focus:ring-citilinkGreen">
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2">
-                <select x-model="year" class="{{ $select }}" aria-label="Tahun">
-                    <option value="">Semua Tahun</option>
-                    @foreach ($years as $year)
-                        <option value="{{ $year }}">{{ $year }}</option>
-                    @endforeach
-                </select>
-                <select x-model="directorate" class="{{ $select }}" aria-label="Direktorat">
-                    <option value="">Semua Direktorat</option>
-                    @foreach ($directorates as $directorate)
-                        <option value="{{ $directorate->id }}">{{ $directorate->label }}</option>
-                    @endforeach
-                </select>
-                <select x-model="division" class="{{ $select }}" aria-label="Group Divisi">
-                    <option value="">Semua Group Divisi</option>
-                    @foreach ($divisions as $division)
-                        <option value="{{ $division->id }}">{{ $division->option_label }}</option>
-                    @endforeach
-                </select>
-                <select x-model="classification" class="{{ $select }}" aria-label="Klasifikasi Temuan">
-                    <option value="">Semua Klasifikasi</option>
-                    @foreach ($classifications as $option)
-                        <option value="{{ $option }}">{{ $option }}</option>
-                    @endforeach
-                </select>
-                <select x-model="risk" class="{{ $select }}" aria-label="Risk Level">
-                    <option value="">Semua Risk Level</option>
-                    @foreach (Finding::SEVERITIES as $label)
-                        <option value="{{ $label }}">{{ $label }}</option>
-                    @endforeach
-                </select>
-                <select x-model="funding" class="{{ $select }}" aria-label="Audit Finding">
-                    <option value="">Semua Audit Finding</option>
-                    @foreach ($fundings as $option)
-                        <option value="{{ $option }}">{{ $option }}</option>
-                    @endforeach
-                </select>
-            </div>
-            <div class="flex items-center justify-between text-[11px] text-gray-500">
-                <span><span x-text="filtered.length"></span> dari {{ $rows->count() }} temuan</span>
-                <button type="button" x-show="active" x-cloak @click="reset()" class="font-bold text-citilinkDarkGreen hover:underline">Reset filter</button>
-            </div>
+            <select x-model="year" class="w-40 border-gray-200 rounded-lg text-sm focus:border-citilinkGreen focus:ring-citilinkGreen" aria-label="Tahun audit">
+                <option value="">Semua Tahun</option>
+                @foreach ($years as $year)
+                    <option value="{{ $year }}">{{ $year }}</option>
+                @endforeach
+            </select>
+            @foreach (['active' => 'Aktif', 'archived' => 'Arsip', 'all' => 'Semua'] as $key => $label)
+                <button type="button" @click="view = '{{ $key }}'"
+                    class="px-3.5 py-2 rounded-lg text-sm font-semibold border transition"
+                    :class="view === '{{ $key }}' ? 'bg-citilinkDarkGreen text-white border-citilinkDarkGreen' : 'bg-white text-gray-600 border-gray-200 hover:border-citilinkGreen'">{{ $label }}</button>
+            @endforeach
         </div>
 
-        <!-- Daftar temuan -->
-        <div class="space-y-3">
-            <template x-for="row in filtered" :key="row.id">
-                <div class="bg-white rounded-xl border border-gray-200 border-l-4 shadow-sm" :class="levelBars[row.risk]" x-data="{ open: false }">
-                    <div class="p-4 flex flex-wrap items-start gap-3">
-                        <div class="flex-1 min-w-[16rem]">
-                            <div class="flex flex-wrap items-center gap-2 text-[11px]">
-                                <span class="font-mono font-bold text-citilinkDarkGreen" x-text="row.code"></span>
-                                <span class="text-gray-300">·</span>
-                                <span class="font-mono text-gray-500" x-text="row.engagement || '-'"></span>
-                                <span class="text-gray-300">·</span>
-                                <span class="text-gray-500" x-text="row.year"></span>
-                                <span class="px-1.5 py-0.5 rounded font-bold" :class="levelClasses[row.risk]" x-text="row.risk"></span>
-                                <span class="px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 font-semibold" x-text="row.stage"></span>
-                            </div>
-                            <p class="mt-1 font-bold text-gray-900 leading-snug" x-text="row.title"></p>
-                            <p class="text-xs text-gray-500 mt-0.5" x-text="row.engagement_title || ''"></p>
-                            <div class="mt-2 flex flex-wrap gap-1.5 text-[11px]">
-                                <span x-show="row.classification" class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 font-semibold"><i class="fa-solid fa-tag mr-1"></i><span x-text="row.classification"></span></span>
-                                <span x-show="row.directorate" class="px-2 py-0.5 rounded-full bg-sky-50 text-sky-800"><i class="fa-solid fa-sitemap mr-1"></i><span x-text="row.directorate"></span></span>
-                                <span x-show="row.divisions" class="px-2 py-0.5 rounded-full bg-violet-50 text-violet-800"><i class="fa-solid fa-people-group mr-1"></i><span x-text="row.divisions"></span></span>
-                                <span x-show="row.funding" class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800"><i class="fa-solid fa-coins mr-1"></i><span x-text="row.funding"></span></span>
-                                <span x-show="row.attachments" class="px-2 py-0.5 rounded-full bg-gray-100 text-gray-700"><i class="fa-solid fa-paperclip mr-1"></i><span x-text="row.attachments + ' lampiran'"></span></span>
-                            </div>
-                        </div>
-                        <div class="flex items-center gap-2">
-                            <button type="button" @click="open = !open" class="px-3 py-1.5 bg-white border border-gray-200 hover:border-citilinkGreen text-gray-700 text-xs font-semibold rounded-lg">
-                                <span x-text="open ? 'Tutup' : 'Uraian'"></span> <i class="fa-solid fa-chevron-down text-[9px] ml-1 transition" :class="open && 'rotate-180'"></i>
-                            </button>
-                            <a :href="row.url" class="px-3 py-1.5 bg-citilinkDarkGreen hover:bg-emerald-800 text-white text-xs font-bold rounded-lg">Detail</a>
-                        </div>
-                    </div>
-                    <div x-show="open" x-cloak class="border-t border-gray-100 px-4 py-3 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                        <template x-for="[key, label] in sections" :key="key">
-                            <div>
-                                <p class="font-bold text-gray-700 mb-0.5" x-text="label"></p>
-                                <p class="text-gray-600 whitespace-pre-line leading-relaxed" x-text="row[key] || '-'"></p>
-                            </div>
+        <!-- Daftar SPT -->
+        <div class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-[13px]">
+                    <thead class="bg-gray-50 border-b border-gray-200 text-[11px] font-bold uppercase tracking-wider text-gray-600">
+                        <tr>
+                            <th class="py-3 px-3 w-10">No</th>
+                            <th class="py-3 px-3 whitespace-nowrap">Nomor SPT</th>
+                            <th class="py-3 px-3">Judul Audit</th>
+                            <th class="py-3 px-3">Tahun</th>
+                            <th class="py-3 px-3 whitespace-nowrap">Periode Audit</th>
+                            <th class="py-3 px-3">Status</th>
+                            <th class="py-3 px-3 text-center whitespace-nowrap">Dokumen Audit</th>
+                            <th class="py-3 px-3 text-center whitespace-nowrap">Data Pendukung</th>
+                            <th class="py-3 px-3 min-w-[13rem]">Kelengkapan Dokumen</th>
+                            <th class="py-3 px-3"></th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100">
+                        <template x-for="(row, index) in pager.slice(filtered)" :key="row.id">
+                            <tr class="hover:bg-gray-50/80 transition">
+                                <td class="py-3 px-3 text-xs text-gray-400 tabular-nums" x-text="pager.from(filtered.length) + index"></td>
+                                <td class="py-3 px-3 font-mono text-xs font-bold text-citilinkDarkGreen whitespace-nowrap" x-text="row.nomor"></td>
+                                <td class="py-3 px-3 min-w-[12rem] font-semibold text-gray-900">
+                                    <a :href="row.url" class="hover:text-citilinkDarkGreen hover:underline" x-text="row.title"></a>
+                                </td>
+                                <td class="py-3 px-3 text-gray-700 tabular-nums" x-text="row.year"></td>
+                                <td class="py-3 px-3 text-xs text-gray-600 whitespace-nowrap" x-text="row.period"></td>
+                                <td class="py-3 px-3">
+                                    <span class="inline-flex px-2 py-0.5 rounded-md border text-[11px] font-bold whitespace-nowrap" :class="statusClasses[row.status]" x-text="row.status"></span>
+                                </td>
+                                <td class="py-3 px-3 text-center font-bold text-gray-800 tabular-nums" x-text="row.documents"></td>
+                                <td class="py-3 px-3 text-center font-bold text-gray-800 tabular-nums" x-text="row.supporting"></td>
+                                <td class="py-3 px-3">
+                                    <div class="flex items-center gap-2">
+                                        <div class="flex-1 h-2 bg-gray-100 rounded-full overflow-hidden">
+                                            <div class="h-full rounded-full" :class="row.percent >= 100 ? 'bg-emerald-500' : (row.percent >= 50 ? 'bg-amber-400' : 'bg-red-400')" :style="'width:' + row.percent + '%'"></div>
+                                        </div>
+                                        <span class="text-xs font-bold text-gray-800 tabular-nums whitespace-nowrap" x-text="row.available + '/' + row.total"></span>
+                                    </div>
+                                    <p class="mt-1 text-[10px] text-gray-500" x-show="row.missing.length" :title="'Belum tersedia: ' + row.missing.join(', ')">
+                                        Belum: <span x-text="row.missing.join(', ')"></span>
+                                    </p>
+                                </td>
+                                <td class="py-3 px-3 text-right">
+                                    <a :href="row.url" class="px-3 py-1.5 bg-citilinkDarkGreen hover:bg-emerald-800 text-white text-xs font-bold rounded-lg whitespace-nowrap">Buka</a>
+                                </td>
+                            </tr>
                         </template>
-                    </div>
-                </div>
-            </template>
-
-            <div x-show="filtered.length === 0" class="bg-white rounded-xl border border-gray-200 shadow-sm py-14 text-center text-gray-400 text-sm">
-                <i class="fa-solid fa-building-columns text-2xl mb-2 block"></i>
-                <span x-text="rows.length ? 'Tidak ada temuan yang cocok dengan filter.' : 'Audit Bank masih kosong. Temuan yang dicatat di Daftar Temuan Sementara otomatis masuk ke sini.'"></span>
+                        <template x-if="filtered.length === 0">
+                            <tr>
+                                <td colspan="10" class="py-14 text-center text-gray-400 text-sm">
+                                    <i class="fa-solid fa-building-columns text-2xl mb-2 block"></i>
+                                    <span x-text="rows.length ? 'Tidak ada SPT yang cocok dengan filter.' : 'Belum ada SPT yang disetujui. SPT yang sudah APPROVED di menu SPT otomatis tampil di Audit Bank.'"></span>
+                                </td>
+                            </tr>
+                        </template>
+                    </tbody>
+                </table>
             </div>
+
+            <x-table-pager label="SPT" />
         </div>
     </div>
 
     <script>
-        window.auditBank = function (config) {
+        window.auditBankList = function (config) {
             return {
                 rows: config.rows,
                 search: '',
                 year: '',
-                directorate: '',
-                division: '',
-                classification: '',
-                risk: '',
-                funding: '',
-                levelClasses: @js($levelClasses),
-                levelBars: @js($levelBars),
-                sections: [['kondisi', 'Kondisi'], ['kriteria', 'Kriteria'], ['sebab', 'Sebab'], ['rekomendasi', 'Rekomendasi']],
-
-                get active() {
-                    return !!(this.search || this.year || this.directorate || this.division || this.classification || this.risk || this.funding);
-                },
+                view: 'active',
+                pager: amsPager(),
+                statusClasses: @js($statusClasses),
 
                 get filtered() {
                     const q = this.search.trim().toLowerCase();
 
                     return this.rows.filter(row =>
+                        (this.view === 'all' || (this.view === 'archived') === row.archived) &&
                         (!this.year || row.year === this.year) &&
-                        (!this.directorate || row.directorate_id === this.directorate) &&
-                        (!this.division || row.division_ids.includes(this.division)) &&
-                        (!this.classification || row.classification === this.classification) &&
-                        (!this.risk || row.risk === this.risk) &&
-                        (!this.funding || row.funding === this.funding) &&
-                        (!q || [row.code, row.title, row.engagement, row.engagement_title, row.department, row.directorate, row.divisions,
-                            row.classification, row.kondisi, row.kriteria, row.sebab, row.rekomendasi]
-                            .some(value => (value || '').toLowerCase().includes(q)))
+                        (!q || [row.nomor, row.title].some(value => (value || '').toLowerCase().includes(q)))
                     );
-                },
-
-                reset() {
-                    this.search = this.year = this.directorate = this.division = this.classification = this.risk = this.funding = '';
                 },
             };
         };

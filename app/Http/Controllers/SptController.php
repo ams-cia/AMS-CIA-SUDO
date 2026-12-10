@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AuditEngagement;
 use App\Models\AuditPlan;
 use App\Models\Department;
 use App\Models\Spt;
@@ -19,12 +20,22 @@ use Illuminate\Validation\ValidationException;
 
 class SptController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        $spts = Spt::with(['department', 'penanggungjawab', 'penyelia', 'ketuaTim', 'anggotaTim'])
+        $user = $request->user();
+        $spts = Spt::with(['department', 'penanggungjawab', 'penyelia', 'ketuaTim', 'anggotaTim', 'auditPlan'])
             ->withCount(['comments as open_comments_count' => fn ($q) => $q->whereNull('resolved_at')])
             ->latest()
-            ->get();
+            ->get()
+            ->each(function (Spt $spt) use ($user) {
+                $spt->setAttribute('list_year', $spt->listYear());
+                $spt->setAttribute('my_roles', $spt->rolesOf($user));
+            })
+            // SPT yang melibatkan user login (Penanggungjawab, Penyelia, Ketua/Anggota Tim, pembuat) di atas,
+            // lalu tahun terbaru → tanggal surat terbaru
+            ->sort(fn (Spt $a, Spt $b) => [empty($a->my_roles), $b->list_year, $b->tanggal_surat?->timestamp ?? 0, $b->id]
+                <=> [empty($b->my_roles), $a->list_year, $a->tanggal_surat?->timestamp ?? 0, $a->id])
+            ->values();
         $auditPlans = AuditPlan::with(['division', 'auditor', 'penyelia'])
             ->withCount('spts')
             // Pilihan "Add Draft Annual Audit": hanya yang Planned dan In Progress
@@ -238,6 +249,9 @@ class SptController extends Controller
         }
 
         $spt->update(['status' => 'APPROVED', 'approved_by' => $user->id, 'approved_at' => now()]);
+
+        // Engagement dibuat otomatis saat SPT disetujui (langsung tahap Audit Program; Annual Audit ikut In Progress)
+        AuditEngagement::ensureForSpt($spt, $user);
 
         $spt->load(['creator', 'penyelia', 'ketuaTim', 'anggotaTim']);
         (new AuditActivity(

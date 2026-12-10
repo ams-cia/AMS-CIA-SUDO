@@ -7,9 +7,12 @@
         badge="REPORTS · EKSPOR DATA AUDIT"
         icon="fa-solid fa-file-export"
         title="Audit Reports"
-        description="Buat dan ekspor laporan audit dalam format PDF atau Excel — data diambil langsung dari Annual Audit, Engagement, Audit Program, Kertas Kerja Pemeriksaan, Daftar Temuan Sementara, Recommendations, dan Risk Assessment."
+        description="Buat dan ekspor laporan audit dalam format PDF atau Excel, lihat grafik otomatis per laporan, atau flowchart alur audit — data diambil langsung dari Annual Audit, Engagement, Audit Program, Kertas Kerja Pemeriksaan, Daftar Temuan Sementara, Recommendations, dan Risk Assessment."
     >
         <x-slot name="actions">
+            <a href="{{ route('reports.flowchart', $query) }}" class="px-4 py-2 bg-citilinkGreen hover:bg-emerald-400 text-citilinkDarkGreen text-xs font-black rounded-xl shadow-md transition flex items-center gap-1.5" data-report-flowchart-link>
+                <i class="fa-solid fa-diagram-project"></i> Flowchart Alur Audit
+            </a>
             <a href="{{ route('lhps.index') }}" class="px-4 py-2 bg-white/15 hover:bg-white/25 text-white text-xs font-bold rounded-xl transition flex items-center gap-1.5 border border-white/20">
                 <i class="fa-solid fa-file-contract"></i> Laporan Audit (LHP)
             </a>
@@ -36,9 +39,12 @@
                             </p>
                         </div>
                     </div>
-                    <div class="mt-4 grid grid-cols-[2fr_1fr_1fr] gap-2">
+                    <div class="mt-4 grid grid-cols-[1.6fr_1.3fr_1fr_1fr] gap-2">
                         <a href="{{ route('reports.show', ['report' => $key] + $query) }}" class="py-2 bg-citilinkDarkGreen hover:bg-emerald-800 text-white text-xs font-bold rounded-lg flex items-center justify-center gap-2 transition">
                             <i class="fa-regular fa-file-lines"></i> View Report
+                        </a>
+                        <a href="{{ route('reports.visual', ['report' => $key] + $query) }}" class="py-2 bg-emerald-50 border border-emerald-200 hover:border-citilinkGreen hover:bg-emerald-100 text-citilinkDarkGreen text-xs font-bold rounded-lg flex items-center justify-center gap-2 transition" data-report-chart-link="{{ $key }}">
+                            <i class="fa-solid fa-chart-column"></i> Grafik
                         </a>
                         <a href="{{ route('reports.pdf', ['report' => $key] + $query) }}" class="py-2 bg-white border border-gray-200 hover:border-red-300 text-gray-700 text-xs font-bold rounded-lg flex items-center justify-center gap-2 transition">
                             <i class="fa-regular fa-file-pdf text-red-600"></i> PDF

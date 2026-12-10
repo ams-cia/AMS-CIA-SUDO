@@ -1,143 +1,196 @@
 @use('App\Models\AuditDocument')
+{{-- Menu Documents sebagai ruang file. Perilaku: resources/js/documents/files.js; gaya: resources/css/documents.css --}}
 <x-app-layout>
     @php
-        $tones = [
-            'blue' => ['box' => 'bg-blue-50 border-blue-100 text-blue-600', 'badge' => 'bg-blue-50 text-blue-700'],
-            'teal' => ['box' => 'bg-teal-50 border-teal-100 text-teal-600', 'badge' => 'bg-teal-50 text-teal-700'],
-            'amber' => ['box' => 'bg-amber-50 border-amber-100 text-amber-600', 'badge' => 'bg-amber-50 text-amber-700'],
-            'violet' => ['box' => 'bg-violet-50 border-violet-100 text-violet-600', 'badge' => 'bg-violet-50 text-violet-700'],
-            'orange' => ['box' => 'bg-orange-50 border-orange-100 text-orange-600', 'badge' => 'bg-orange-50 text-orange-700'],
-            'green' => ['box' => 'bg-green-50 border-green-100 text-green-600', 'badge' => 'bg-green-50 text-green-700'],
-            'sky' => ['box' => 'bg-sky-50 border-sky-100 text-sky-600', 'badge' => 'bg-sky-50 text-sky-700'],
-            'yellow' => ['box' => 'bg-yellow-50 border-yellow-100 text-yellow-600', 'badge' => 'bg-yellow-50 text-yellow-700'],
-            'emerald' => ['box' => 'bg-emerald-50 border-emerald-100 text-emerald-600', 'badge' => 'bg-emerald-50 text-emerald-700'],
+        $config = [
+            'docs' => $documents->values(),
+            'trash' => $trash,
+            'folders' => $folders,
+            'categories' => collect(AuditDocument::CATEGORIES)->except(AuditDocument::GENERAL)->map(fn ($meta, $name) => ['name' => $name, 'icon' => $meta['icon'], 'hint' => $meta['hint'], 'count' => $categoryCounts[$name] ?? 0])->values(),
+            'general' => AuditDocument::GENERAL,
+            'category' => $selectedCategory,
+            'folder' => request()->integer('folder') ?: null,
+            'isAdmin' => auth()->user()->can('manage-data'),
+            'fileTypes' => AuditDocument::FILE_TYPES,
+            'urls' => [
+                'new' => route('documents.new'), 'upload' => route('documents.upload'), 'move' => route('documents.move'), 'trash' => route('documents.trash'),
+                'restore' => route('documents.restore'), 'purge' => route('documents.purge'), 'star' => route('documents.star'), 'opened' => route('documents.opened'),
+                'folders' => route('documents.folders.store'), 'folder' => route('documents.folders.update', '__ID__'), 'rename' => route('documents.rename', '__ID__'),
+                'compare' => route('documents.compare'), 'create' => route('documents.create'), 'index' => route('documents.index'),
+            ],
         ];
-        $categoryStyles = collect(AuditDocument::CATEGORIES)->map(fn ($meta) => $tones[$meta['tone']] + ['icon' => $meta['icon']]);
-        $statusClasses = [
-            'Final' => 'bg-green-50 text-green-700',
-            'Reviewed' => 'bg-blue-50 text-blue-700',
-            'In Review' => 'bg-amber-50 text-amber-700',
-            'Draft' => 'bg-gray-100 text-gray-600',
-        ];
-        $statusDots = ['Final' => 'bg-green-600', 'Reviewed' => 'bg-blue-600', 'In Review' => 'bg-amber-500', 'Draft' => 'bg-gray-400'];
     @endphp
 
-    <x-feature-banner
-        badge="REPOSITORI DOKUMEN"
-        icon="fa-regular fa-file-lines"
-        title="Audit Documents"
-        description="Repositori terpusat seluruh dokumen audit — dokumen dari modul Annual Audit, SPT, Risk Assessment, Kertas Kerja Pemeriksaan, DTS, LHP, dan tindak lanjut tampil otomatis, ditambah dokumen yang diunggah."
-    >
-        @can('manage-data')
-            <x-slot name="actions">
-                <a href="{{ route('documents.create') }}" class="px-4 py-2.5 bg-citilinkGreen hover:bg-emerald-400 text-citilinkDarkGreen text-xs font-black rounded-xl shadow-md transition flex items-center gap-2">
-                    <i class="fa-solid fa-plus"></i> Upload Document
-                </a>
-            </x-slot>
-        @endcan
-    </x-feature-banner>
-
-    @if (session('status'))
-        <div class="mb-6 bg-citilinkGreen text-citilinkDarkGreen p-4 rounded-lg shadow-sm border border-green-200 font-medium flex items-center gap-2 text-sm">
-            <i class="fa-solid fa-circle-check"></i> {{ session('status') }}
-        </div>
-    @endif
-
-    <div x-data="documentGrid(@js(['docs' => $documents, 'category' => $selectedCategory]))" class="space-y-5">
-        <!-- Tab kategori -->
-        <div class="flex flex-wrap items-center gap-2">
-            @foreach (['All' => $documents->count()] + $categoryCounts->all() as $category => $count)
-                <button type="button" @click="category = @js($category)"
-                    class="px-3 py-2 rounded-lg text-[13px] font-semibold border transition inline-flex items-center gap-2"
-                    :class="category === @js($category) ? 'bg-citilinkDarkGreen text-white border-citilinkDarkGreen' : 'bg-white text-gray-600 border-gray-200 hover:border-citilinkGreen'">
-                    {{ $category }}
-                    <span class="min-w-[1.25rem] px-1.5 py-0.5 rounded-full text-[10px] font-bold"
-                        :class="category === @js($category) ? 'bg-white/20 text-white' : 'bg-gray-100 text-gray-500'">{{ $count }}</span>
-                </button>
-            @endforeach
-        </div>
-
-        <!-- Pencarian -->
-        <div class="relative max-w-sm">
-            <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
-            <input type="search" x-model="search" placeholder="Search documents..."
-                class="w-full pl-9 pr-3 py-2 bg-white border border-gray-200 rounded-lg text-sm focus:border-citilinkGreen focus:ring-citilinkGreen">
-        </div>
-
-        <!-- Kartu dokumen -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4">
-            <template x-for="doc in filtered" :key="doc.key">
-                <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-4 flex flex-col hover:shadow-md transition">
-                    <div class="flex items-start gap-3">
-                        <span class="w-10 h-10 shrink-0 rounded-lg border flex items-center justify-center" :class="styles[doc.category].box">
-                            <i class="fa-solid text-sm" :class="styles[doc.category].icon"></i>
-                        </span>
-                        <div class="min-w-0">
-                            <p class="text-[13px] font-bold text-gray-900 leading-snug line-clamp-2" :title="doc.title" x-text="doc.title"></p>
-                            <span class="inline-block mt-1 px-1.5 py-0.5 rounded text-[10px] font-bold" :class="styles[doc.category].badge" x-text="doc.category"></span>
-                        </div>
-                    </div>
-
-                    <dl class="mt-3 space-y-1 text-[11px] flex-1">
-                        <div class="flex justify-between gap-3"><dt class="text-gray-400 shrink-0">Related Audit</dt><dd class="text-gray-800 font-medium text-right truncate" :title="doc.related" x-text="doc.related"></dd></div>
-                        <div class="flex justify-between gap-3"><dt class="text-gray-400 shrink-0">Uploaded By</dt><dd class="text-gray-800 font-medium text-right truncate" :title="doc.by" x-text="doc.by"></dd></div>
-                        <div class="flex justify-between gap-3"><dt class="text-gray-400 shrink-0">Date</dt><dd class="text-gray-800 font-medium text-right" x-text="doc.date"></dd></div>
-                    </dl>
-
-                    <div class="mt-3 pt-3 border-t border-gray-100 flex items-center justify-between gap-2">
-                        <div class="min-w-0">
-                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold" :class="statusClasses[doc.status]">
-                                <span class="w-1.5 h-1.5 rounded-full" :class="statusDots[doc.status]"></span><span x-text="doc.status"></span>
-                            </span>
-                            <p class="text-[9px] text-gray-400 mt-1 truncate" :title="doc.source === 'Upload' ? 'Dokumen unggahan' : 'Otomatis dari modul ' + doc.source">
-                                <i class="fa-solid" :class="doc.source === 'Upload' ? 'fa-cloud-arrow-up' : 'fa-link'"></i>
-                                <span x-text="doc.source === 'Upload' ? (doc.code + (doc.file ? ' · ' + doc.file : '')) : doc.source"></span>
-                            </p>
-                        </div>
-                        <div class="flex items-center gap-1.5 shrink-0">
-                            <a :href="doc.url" class="px-3 py-1.5 bg-white border border-gray-200 hover:border-citilinkGreen hover:text-citilinkDarkGreen text-gray-700 text-xs font-semibold rounded-lg transition">View</a>
-                            <template x-if="doc.download">
-                                <a :href="doc.download" target="_blank" title="Download / cetak" class="w-8 h-8 inline-flex items-center justify-center bg-white border border-gray-200 hover:border-citilinkGreen text-citilinkDarkGreen text-xs rounded-lg transition">
-                                    <i class="fa-solid fa-arrow-down"></i>
-                                </a>
-                            </template>
-                            <template x-if="!doc.download">
-                                <span title="Tidak ada file untuk diunduh" class="w-8 h-8 inline-flex items-center justify-center border border-gray-100 text-gray-300 text-xs rounded-lg"><i class="fa-solid fa-arrow-down"></i></span>
-                            </template>
-                        </div>
+    <div class="df" x-data="documentFiles(@js($config))" @keydown.escape.window="closeMenus()" @click.window="closeMenus()"
+        @dragover.prevent="dragOver($event)" @dragleave="dragLeave($event)" @drop.prevent="drop($event)">
+        <!-- Bilah atas: judul & aksi -->
+        <header class="df-top">
+            <h1>Documents</h1>
+            <div class="df-tools">
+                <div class="df-tool-wrap" @click.stop>
+                    <button type="button" class="df-tool" @click="menu = menu === 'create' ? null : 'create'" :aria-expanded="menu === 'create'"><i class="fa-solid fa-circle-plus"></i><span>Create</span></button>
+                    <div class="df-menu" x-show="menu === 'create'" x-cloak>
+                        <button type="button" @click="askNew('docx')"><i class="fa-solid fa-file-word is-word"></i> Dokumen Word</button>
+                        <button type="button" @click="askNew('xlsx')"><i class="fa-solid fa-file-excel is-sheet"></i> Spreadsheet</button>
+                        <button type="button" @click="askFolder()"><i class="fa-solid fa-folder is-folder"></i> Folder</button>
+                        <hr>
+                        <a :href="createUrl"><i class="fa-solid fa-link"></i> Upload Document dengan detail audit</a>
                     </div>
                 </div>
-            </template>
+                <span class="df-sep"></span>
+                <button type="button" class="df-tool" :disabled="selected.length !== 1" @click="open(selectedItems[0])"><i class="fa-regular fa-folder-open"></i><span>Open</span></button>
+                <template x-if="view !== 'trash'">
+                    <div class="df-tools">
+                        <button type="button" class="df-tool" :disabled="!canManageSelected" @click="askMove(selectedIds)" :title="manageHint"><i class="fa-solid fa-file-export"></i><span>Move</span></button>
+                        <button type="button" class="df-tool" :disabled="!canCompare" @click="compare()" title="Pilih dua file Word atau dua spreadsheet"><i class="fa-solid fa-code-compare"></i><span>Compare</span></button>
+                        <button type="button" class="df-tool" :disabled="!canManageSelected" @click="trash(selectedIds)" :title="manageHint"><i class="fa-regular fa-trash-can"></i><span>Move to trash</span></button>
+                    </div>
+                </template>
+                <template x-if="view === 'trash'">
+                    <div class="df-tools">
+                        <button type="button" class="df-tool" :disabled="!selectedIds.length" @click="restore(selectedIds)"><i class="fa-solid fa-rotate-left"></i><span>Restore</span></button>
+                        <button type="button" class="df-tool" x-show="isAdmin" :disabled="!selectedIds.length" @click="purge(selectedIds)"><i class="fa-solid fa-trash"></i><span>Hapus permanen</span></button>
+                    </div>
+                </template>
+                <label class="df-tool" title="Upload file ke folder ini"><i class="fa-solid fa-circle-up"></i><span>Upload</span>
+                    <input type="file" multiple class="sr-only" accept="{{ collect(AuditDocument::FILE_TYPES)->map(fn ($type) => '.'.$type)->implode(',') }}" @change="upload($event.target.files); $event.target.value = ''">
+                </label>
+                <div class="df-search"><i class="fa-solid fa-magnifying-glass"></i><input type="search" x-model="search" placeholder="Search documents..." aria-label="Cari dokumen"></div>
+            </div>
+        </header>
+
+        <nav class="df-tabs" role="tablist">
+            @foreach (['all' => 'All Files', 'recent' => 'Recent Files', 'starred' => 'Starred', 'trash' => 'Trash'] as $key => $label)
+                <button type="button" role="tab" :class="view === '{{ $key }}' && 'is-active'" @click="setView('{{ $key }}')">{{ $label }}</button>
+            @endforeach
+        </nav>
+
+        @if (session('status'))
+            <p class="df-flash"><i class="fa-solid fa-circle-check"></i> {{ session('status') }}</p>
+        @endif
+        <p class="df-flash" :class="flash.tone === 'bad' && 'is-bad'" x-show="flash.text" x-cloak x-text="flash.text" role="status"></p>
+        <p class="df-flash" x-show="progress" x-cloak><i class="fa-solid fa-spinner fa-spin"></i> <span x-text="progress"></span></p>
+
+        <div class="df-body">
+            <!-- Pohon folder -->
+            <aside class="df-tree" x-show="view === 'all'">
+                <button type="button" class="df-node" :class="isPlace('root') && 'is-active'" @click="go('root')"><i class="fa-solid fa-folder-open"></i><span>Files</span></button>
+                <p class="df-tree-label">Folder</p>
+                <template x-for="node in folderTree" :key="'f' + node.id">
+                    <button type="button" class="df-node" :class="isPlace('folder', node.id) && 'is-active'" :style="`padding-left:${1.4 + node.depth}rem`" @click="go('folder', node.id)">
+                        <i class="fa-regular fa-folder"></i><span x-text="node.name"></span>
+                    </button>
+                </template>
+                <button type="button" class="df-node is-add" @click="askFolder()"><i class="fa-solid fa-plus"></i><span>Folder baru</span></button>
+                <p class="df-tree-label">Dokumen Audit</p>
+                <template x-for="category in categories" :key="category.name">
+                    <button type="button" class="df-node" :class="isPlace('category', category.name) && 'is-active'" @click="go('category', category.name)" :title="category.hint">
+                        <i class="fa-regular fa-folder"></i><span x-text="category.name"></span><small x-text="category.count"></small>
+                    </button>
+                </template>
+            </aside>
+
+            <section class="df-list">
+                <div class="df-crumbs" x-show="view === 'all'">
+                    <template x-for="(crumb, index) in crumbs" :key="index">
+                        <span><button type="button" @click="go(crumb.type, crumb.id)" x-text="crumb.name"></button><i class="fa-solid fa-chevron-right" x-show="index < crumbs.length - 1"></i></span>
+                    </template>
+                    <small x-show="search.trim()" x-cloak>Pencarian di seluruh dokumen</small>
+                </div>
+                <div class="df-scroll">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th class="w-check"><input type="checkbox" :checked="allChecked" @change="toggleAll($event.target.checked)" aria-label="Pilih semua di halaman ini"></th>
+                                <th class="w-star"></th>
+                                <th class="w-icon"></th>
+                                @foreach (['name' => 'NAME', 'type' => 'TYPE', 'by' => 'CREATED BY', 'modified' => 'LAST MODIFIED'] as $key => $label)
+                                    <th class="is-{{ $key }}" :aria-sort="sortKey === '{{ $key }}' ? (sortDir > 0 ? 'ascending' : 'descending') : 'none'">
+                                        <button type="button" @click="sortBy('{{ $key }}')" :class="sortKey === '{{ $key }}' && 'is-sorted'">@if ($key === 'modified')<span x-text="view === 'trash' ? 'DELETED' : (view === 'recent' ? 'LAST OPENED' : 'LAST MODIFIED')">LAST MODIFIED</span>@else{{ $label }}@endif
+                                            <i class="fa-solid" x-show="sortKey === '{{ $key }}'" :class="sortDir > 0 ? 'fa-caret-up' : 'fa-caret-down'"></i></button>
+                                    </th>
+                                @endforeach
+                                <th class="w-menu"></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <template x-for="item in pager.slice(filtered)" :key="item.key">
+                                <tr :class="selected.includes(item.key) && 'is-selected'" @dblclick="open(item)">
+                                    <td><input type="checkbox" :checked="selected.includes(item.key)" @change="toggle(item.key)" :aria-label="'Pilih ' + item.title" :disabled="item.kind === 'folder' || item.kind === 'category'"></td>
+                                    <td>
+                                        <button type="button" class="df-star" :class="item.starred && 'is-on'" x-show="item.kind !== 'folder' && item.kind !== 'category' && view !== 'trash'" @click="star(item)" :aria-label="item.starred ? 'Hapus bintang' : 'Beri bintang'" :title="item.starred ? 'Hapus bintang' : 'Beri bintang'">
+                                            <i :class="item.starred ? 'fa-solid fa-star' : 'fa-regular fa-star'"></i>
+                                        </button>
+                                    </td>
+                                    <td><span class="df-icon" :class="'is-' + iconOf(item)[1]"><i class="fa-solid" :class="iconOf(item)[0]"></i></span></td>
+                                    <td class="is-name">
+                                        <a :href="item.url || '#'" @click="clickName($event, item)" :title="item.tip" x-text="item.title"></a>
+                                        <span class="df-lock" x-show="item.locked_by" x-cloak :title="'Sedang diedit ' + item.locked_by"><i class="fa-solid fa-pen"></i> <span x-text="item.locked_by"></span></span>
+                                    </td>
+                                    <td class="is-type"><span x-text="item.type"></span><small class="df-status" :class="'is-' + (item.status || '').toLowerCase().replace(' ', '-')" x-show="item.status" x-text="item.status"></small></td>
+                                    <td class="is-by" x-text="item.by"></td>
+                                    <td class="is-modified"><span x-text="when(item)"></span><small x-show="item.modified_by && view !== 'recent'" x-text="': ' + item.modified_by"></small></td>
+                                    <td class="df-tool-wrap" @click.stop>
+                                        <button type="button" class="df-more" @click="menu = menu === item.key ? null : item.key" x-show="item.kind !== 'category'" :aria-label="'Menu ' + item.title"><i class="fa-solid fa-caret-down"></i></button>
+                                        <div class="df-menu is-right" x-show="menu === item.key" x-cloak>
+                                            <template x-if="view !== 'trash'">
+                                                <div>
+                                                    <button type="button" @click="open(item)"><i class="fa-regular fa-folder-open"></i> Buka</button>
+                                                    <a x-show="item.url" :href="item.url" target="_blank" @click="markOpened(item); menu = null"><i class="fa-solid fa-up-right-from-square"></i> Buka di tab baru</a>
+                                                    <a x-show="item.download" :href="item.download" :target="item.id ? null : '_blank'" @click="menu = null"><i class="fa-solid fa-download"></i> <span x-text="item.id ? 'Unduh' : 'Unduh / cetak'"></span></a>
+                                                    <a x-show="item.details" :href="item.details"><i class="fa-solid fa-circle-info"></i> Detail &amp; versi</a>
+                                                    <button type="button" x-show="item.can" @click="askRename(item)"><i class="fa-solid fa-i-cursor"></i> Ganti nama</button>
+                                                    <button type="button" x-show="item.can && item.id" @click="askMove([item.id])"><i class="fa-solid fa-file-export"></i> Pindahkan</button>
+                                                    <button type="button" class="is-danger" x-show="item.can && item.id" @click="trash([item.id])"><i class="fa-regular fa-trash-can"></i> Buang ke Trash</button>
+                                                    <button type="button" class="is-danger" x-show="item.can && item.kind === 'folder'" @click="removeFolder(item)"><i class="fa-regular fa-trash-can"></i> Hapus folder</button>
+                                                </div>
+                                            </template>
+                                            <template x-if="view === 'trash'">
+                                                <div>
+                                                    <button type="button" @click="restore([item.id])"><i class="fa-solid fa-rotate-left"></i> Kembalikan</button>
+                                                    <button type="button" class="is-danger" x-show="isAdmin" @click="purge([item.id])"><i class="fa-solid fa-trash"></i> Hapus permanen</button>
+                                                </div>
+                                            </template>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </table>
+                    <div class="df-empty" x-show="!filtered.length" x-cloak>
+                        <i class="fa-regular fa-folder-open"></i>
+                        <p x-text="emptyText"></p>
+                    </div>
+                </div>
+                <x-table-pager items="filtered" label="item" />
+            </section>
         </div>
 
-        <template x-if="filtered.length === 0">
-            <div class="bg-white rounded-xl border border-gray-200 shadow-sm py-14 text-center text-gray-400 text-sm">
-                <i class="fa-regular fa-folder-open text-2xl mb-2 block"></i>
-                <span x-text="docs.length ? 'Tidak ada dokumen yang cocok dengan filter.' : @js(auth()->user()->can('manage-data') ? 'Belum ada dokumen. Klik Upload Document untuk menambahkan.' : 'Belum ada dokumen.')"></span>
-            </div>
-        </template>
+        <!-- Lapisan seret & lepas -->
+        <div class="df-drop" x-show="dragging" x-cloak><i class="fa-solid fa-cloud-arrow-up"></i><p x-text="dropText"></p></div>
+
+        <!-- Dialog: nama / folder tujuan -->
+        <div class="df-dialog" x-show="dialog" x-cloak @click.self="dialog = null" @keydown.escape.stop="dialog = null">
+            <form class="df-dialog-card" :method="dialog?.native ? 'POST' : null" :action="dialog?.native || null" @submit="submitDialog($event)">
+                <template x-if="dialog?.native"><div>@csrf<input type="hidden" name="type" :value="dialog.type"><input type="hidden" name="folder_id" :value="dialog.folder || ''"></div></template>
+                <h2 x-text="dialog?.title"></h2>
+                <template x-if="dialog && dialog.kind !== 'move'">
+                    <div><label for="df-name" x-text="dialog.label"></label><input id="df-name" type="text" name="title" x-model="dialog.value" maxlength="200" required></div>
+                </template>
+                <template x-if="dialog?.kind === 'move'">
+                    <div class="df-targets">
+                        <label><input type="radio" value="" x-model="dialog.target"> <i class="fa-solid fa-folder-open"></i> Files (tanpa folder)</label>
+                        <template x-for="node in folderTree" :key="'m' + node.id">
+                            <label :style="`padding-left:${0.5 + node.depth}rem`"><input type="radio" :value="String(node.id)" x-model="dialog.target"> <i class="fa-regular fa-folder"></i> <span x-text="node.name"></span></label>
+                        </template>
+                    </div>
+                </template>
+                <p class="df-dialog-error" x-show="dialog?.error" x-text="dialog?.error"></p>
+                <div class="df-dialog-actions">
+                    <button type="button" class="dw-btn" @click="dialog = null">Batal</button>
+                    <button type="submit" class="dw-btn is-primary" :disabled="busy" x-text="dialog?.ok"></button>
+                </div>
+            </form>
+        </div>
     </div>
-
-    <script>
-        window.documentGrid = function (config) {
-            return {
-                docs: config.docs,
-                category: config.category || 'All',
-                search: '',
-                styles: @js($categoryStyles),
-                statusClasses: @js($statusClasses),
-                statusDots: @js($statusDots),
-
-                get filtered() {
-                    const q = this.search.trim().toLowerCase();
-
-                    return this.docs.filter(doc =>
-                        (this.category === 'All' || doc.category === this.category) &&
-                        (!q || [doc.title, doc.code, doc.category, doc.related, doc.by, doc.status, doc.source]
-                            .some(value => (value || '').toLowerCase().includes(q)))
-                    );
-                },
-            };
-        };
-    </script>
 </x-app-layout>

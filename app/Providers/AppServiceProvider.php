@@ -6,6 +6,7 @@ use App\Http\Controllers\GlobalSearchController;
 use App\Http\Controllers\NotificationController;
 use App\Models\AuditPlan;
 use App\Models\User;
+use App\Support\PendingApprovals;
 use App\Support\Risk\RiskAccess;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Event;
@@ -54,6 +55,9 @@ class AppServiceProvider extends ServiceProvider
             Gate::define("risk.{$ability}", fn (User $user) => RiskAccess::can($user, $ability));
         }
 
+        // Badge "menunggu persetujuan" pada menu sidebar: cache dibuang setiap kali data terkait berubah
+        PendingApprovals::watch();
+
         // Data header (akun, notifikasi, shortcut pencarian) untuk layout utama
         View::composer('layouts.app', function ($view) {
             $user = auth()->user();
@@ -66,6 +70,7 @@ class AppServiceProvider extends ServiceProvider
                 'headerAccount' => $user->accountPayload(),
                 'headerNotifications' => NotificationController::feedPayload($user),
                 'headerShortcuts' => GlobalSearchController::menuItems($user),
+                'pendingApprovals' => PendingApprovals::for($user),
             ]);
         });
     }

@@ -17,7 +17,6 @@
         "laravel/socialite": "^5.31",
         "laravel/tinker": "^2.10.1",
         "maatwebsite/excel": "^3.1",
-        "smalot/pdfparser": "^2.12",
         "socialiteproviders/microsoft": "^4.10",
         "spatie/laravel-permission": "^6.25"
     },

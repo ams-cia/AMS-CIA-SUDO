@@ -1,8 +1,11 @@
-{{-- Logika review ala Google Docs (draft SPT & reviu KKP). Didefinisikan sebelum Alpine start. --}}
+{{-- Logika review ala Google Docs (draft SPT & tinjauan KKP). Didefinisikan sebelum Alpine start. --}}
 <script>
     window.sptReview = function (config) {
         const csrf = () => document.querySelector('meta[name="csrf-token"]').content;
         const NON_TEXT_PARENTS = ['TABLE', 'TBODY', 'THEAD', 'TFOOT', 'TR', 'OL', 'UL'];
+        // Elemen dokumen disimpan di luar data reaktif: $refs tidak terbaca dari tombol yang sudah dihapus template
+        // (mis. tombol Komentar hilang saat komentar terkirim, lalu highlight komentar baru diaktifkan)
+        let docEl = null;
 
         return {
             threads: config.threads || [],
@@ -25,9 +28,14 @@
             flashTimer: null,
             signature: '',
             paperZoom: 1,
+            inlineEditing: false,
 
             init() {
                 this.fitPaper();
+                // Dokumen dibagi per halaman A4 (resources/js/doc-paginate.js): highlight dipasang ulang
+                (docEl = this.docRoot())?.addEventListener('doc-paginated', () => this.renderHighlights());
+                // Mode "Edit di Review": sinkron berkala & tombol komentar dijeda agar tidak mengganggu ketikan
+                document.addEventListener('inline-edit-start', () => { this.inlineEditing = true; this.selection = null; });
                 this.signature = this.signatureOf(this.threads);
                 this.$nextTick(() => {
                     this.renderHighlights();
@@ -40,16 +48,19 @@
 
                 // Sinkron berkala agar komentar dari pihak lain ikut muncul
                 setInterval(() => {
-                    if (!document.hidden && !this.busy && !this.draft && !this.editing && !this.selection) this.refresh();
+                    if (!document.hidden && !this.busy && !this.draft && !this.editing && !this.selection && !this.inlineEditing) this.refresh();
                 }, 30000);
             },
+
+            docRoot() { return this.$refs.doc || docEl; },
 
             /** Skala kertas A4 agar muat di lebar area yang tersedia (minimal 60%). */
             fitPaper() {
                 const wrap = this.$refs.sheetWrap, sheet = this.$refs.sheet;
                 if (!wrap || !sheet || !window.ResizeObserver) return;
 
-                const natural = 210 * 96 / 25.4 + 2; // lebar A4 (210 mm) + border, dalam px CSS
+                // Lebar kertas (format bawaan A4 210 mm; format lain mengikuti ukurannya) + border, dalam px CSS
+                const natural = (sheet.querySelector('.fmt-sheet')?.offsetWidth || 210 * 96 / 25.4) + 2;
                 const fit = () => {
                     if (!wrap.clientWidth) return;
                     this.paperZoom = Math.max(0.6, Math.min(1, (wrap.clientWidth - 2) / natural));
@@ -90,20 +101,35 @@
 
             /* ---------------- Highlight di dokumen ---------------- */
             sectionEl(section) {
-                return this.$refs.doc.querySelector('[data-section="' + section + '"]');
+                return this.docRoot().querySelector('[data-section="' + section + '"]');
+            },
+
+            // Satu bagian dapat terpecah ke beberapa halaman A4: seluruh potongannya, urut dokumen (teksnya disambung)
+            sectionEls(section) {
+                return [...this.docRoot().querySelectorAll('[data-section="' + section + '"]')];
+            },
+
+            // Posisi awal teks sebuah potongan dalam teks gabungan bagiannya
+            pieceBase(el) {
+                let base = 0;
+                for (const piece of this.sectionEls(el.dataset.section)) {
+                    if (piece === el) break;
+                    base += piece.textContent.length;
+                }
+                return base;
             },
 
             clearMarks() {
-                this.$refs.doc.querySelectorAll('mark.spt-mark').forEach(mark => mark.replaceWith(...mark.childNodes));
-                this.$refs.doc.querySelectorAll('[data-section]').forEach(el => el.normalize());
+                this.docRoot().querySelectorAll('mark.spt-mark').forEach(mark => mark.replaceWith(...mark.childNodes));
+                this.docRoot().querySelectorAll('[data-section]').forEach(el => el.normalize());
             },
 
             // Cari posisi teks; jika offset tidak cocok (teks berubah), cari ulang berdasarkan kutipan
             resolveRange(item) {
-                const el = item.section ? this.sectionEl(item.section) : null;
-                if (!el || !item.quote) return null;
+                const els = item.section ? this.sectionEls(item.section) : [];
+                if (!els.length || !item.quote) return null;
 
-                const text = el.textContent;
+                const text = els.map(el => el.textContent).join('');
                 let start = item.start, end = item.end;
 
                 if (start == null || text.slice(start, end) !== item.quote) {
@@ -113,24 +139,27 @@
                     end = found + item.quote.length;
                 }
 
-                return { el, start, end };
+                return { els, start, end };
             },
 
-            wrapRange(el, start, end, id, extraClass) {
-                const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+            wrapRange(els, start, end, id, extraClass) {
                 const targets = [];
                 let pos = 0;
 
-                while (walker.nextNode()) {
-                    const node = walker.currentNode;
-                    const len = node.nodeValue.length;
-                    const s = Math.max(start, pos), e = Math.min(end, pos + len);
+                for (const el of [].concat(els)) {
+                    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+                    while (walker.nextNode()) {
+                        const node = walker.currentNode;
+                        const len = node.nodeValue.length;
+                        const s = Math.max(start, pos), e = Math.min(end, pos + len);
 
-                    if (s < e && !NON_TEXT_PARENTS.includes(node.parentNode.nodeName) && /\S/.test(node.nodeValue.slice(s - pos, e - pos))) {
-                        targets.push([node, s - pos, e - pos]);
+                        if (s < e && !NON_TEXT_PARENTS.includes(node.parentNode.nodeName) && /\S/.test(node.nodeValue.slice(s - pos, e - pos))) {
+                            targets.push([node, s - pos, e - pos]);
+                        }
+
+                        pos += len;
+                        if (pos >= end) break;
                     }
-
-                    pos += len;
                     if (pos >= end) break;
                 }
 
@@ -146,7 +175,7 @@
             },
 
             renderHighlights() {
-                if (!this.$refs.doc) return;
+                if (!this.docRoot()) return;
 
                 this.clearMarks();
                 const missing = {};
@@ -155,12 +184,12 @@
                     if (!t.section || !t.quote) return;
                     const range = this.resolveRange(t);
                     if (!range) { missing[t.id] = true; return; }
-                    this.wrapRange(range.el, range.start, range.end, t.id, this.active === t.id ? 'is-active' : '');
+                    this.wrapRange(range.els, range.start, range.end, t.id, this.active === t.id ? 'is-active' : '');
                 });
 
                 if (this.draft && this.draft.quote) {
                     const range = this.resolveRange(this.draft);
-                    if (range) this.wrapRange(range.el, range.start, range.end, 'draft', 'is-draft');
+                    if (range) this.wrapRange(range.els, range.start, range.end, 'draft', 'is-draft');
                 }
 
                 this.missing = missing;
@@ -168,13 +197,13 @@
 
             activate(id, scrollTarget) {
                 this.active = id;
-                this.$refs.doc.querySelectorAll('mark.spt-mark').forEach(mark => {
+                this.docRoot().querySelectorAll('mark.spt-mark').forEach(mark => {
                     mark.classList.toggle('is-active', mark.dataset.commentId === String(id));
                 });
 
                 this.$nextTick(() => {
                     if (scrollTarget === 'doc') {
-                        this.$refs.doc.querySelector('mark[data-comment-id="' + id + '"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        this.docRoot().querySelector('mark[data-comment-id="' + id + '"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                     } else if (scrollTarget === 'card') {
                         document.getElementById('comment-' + id)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
                     }
@@ -214,7 +243,7 @@
             captureSelection() {
                 setTimeout(() => {
                     this.selection = null;
-                    if (!this.canComment || this.editing) return;
+                    if (!this.canComment || this.editing || this.inlineEditing) return;
 
                     const sel = window.getSelection();
                     if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
@@ -222,12 +251,14 @@
                     const range = sel.getRangeAt(0);
                     const sectionOf = node => (node.nodeType === 1 ? node : node.parentElement)?.closest('[data-section]');
                     const el = sectionOf(range.startContainer);
+                    const endEl = sectionOf(range.endContainer);
 
-                    if (!el || el !== sectionOf(range.endContainer) || !this.$refs.doc.contains(el)) return;
+                    // Awal & akhir blok harus dalam bagian yang sama (boleh di potongan halaman berbeda)
+                    if (!el || !endEl || el.dataset.section !== endEl.dataset.section || !this.docRoot().contains(el)) return;
 
-                    const text = el.textContent;
-                    let start = this.offsetIn(el, range.startContainer, range.startOffset);
-                    let end = this.offsetIn(el, range.endContainer, range.endOffset);
+                    const text = this.sectionEls(el.dataset.section).map(piece => piece.textContent).join('');
+                    let start = this.pieceBase(el) + this.offsetIn(el, range.startContainer, range.startOffset);
+                    let end = this.pieceBase(endEl) + this.offsetIn(endEl, range.endContainer, range.endOffset);
 
                     // Abaikan spasi di awal/akhir blok
                     while (start < end && /\s/.test(text[start])) start++;
@@ -382,7 +413,7 @@
             },
 
             async remove(item) {
-                if (this.busy || !confirm('Hapus komentar ini?' + (item.replies && item.replies.length ? ' Semua balasannya juga akan terhapus.' : ''))) return;
+                if (this.busy || !(await window.amsConfirm('Hapus komentar ini?' + (item.replies && item.replies.length ? ' Semua balasannya juga akan terhapus.' : '')))) return;
                 this.busy = true;
 
                 try {
@@ -436,17 +467,18 @@
                 }
             },
 
-            /** Konfirmasi finalisasi reviu KKP bila masih ada komentar terbuka. */
-            confirmFinalize() {
+            /** Pesan konfirmasi finalisasi tinjauan KKP bila masih ada komentar terbuka ('' = tanpa konfirmasi). */
+            finalizeMessage() {
                 const open = this.openThreads.length;
-                return !open || confirm('Masih ada ' + open + ' komentar reviu yang belum diselesaikan. Tetap setujui (Reviewed) KKP ini?');
+                return open ? 'Masih ada ' + open + ' komentar tinjauan yang belum diselesaikan. Tetap setujui (Reviewed) KKP ini?' : '';
             },
 
-            confirmApprove() {
+            /** Pesan dialog konfirmasi persetujuan SPT (dipakai :data-confirm pada form Setujui). */
+            approveMessage() {
                 const open = this.openThreads.length;
-                return confirm(open
+                return open
                     ? 'Masih ada ' + open + ' komentar review yang belum diselesaikan. Tetap setujui (Approve) SPT ini?'
-                    : 'Apakah Anda yakin ingin menyetujui (Approve) SPT ini?');
+                    : 'Apakah Anda yakin ingin menyetujui (Approve) SPT ini?';
             },
         };
     };

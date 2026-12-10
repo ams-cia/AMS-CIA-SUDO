@@ -2,9 +2,11 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\SyncsEngagementStage;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
 
 /**
  * Rekomendasi audit atas temuan (DTS) dan pemantauan tindak lanjutnya.
@@ -12,6 +14,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class Recommendation extends Model
 {
+    use SyncsEngagementStage;
+
     /** Status tersimpan. */
     public const STATUSES = [
         'Open' => 'Belum ditindaklanjuti',
@@ -22,10 +26,10 @@ class Recommendation extends Model
     /** Status tampilan (termasuk Overdue). */
     public const DISPLAY_STATUSES = ['Open', 'In Progress', 'Overdue', 'Closed'];
 
-    public const LEVELS = ['Critical', 'High', 'Medium', 'Low'];
+    public const LEVELS = ['Extreme', 'High', 'Medium', 'Low'];
 
     /** Severity temuan (DTS) → tingkat risiko / prioritas rekomendasi. */
-    public const SEVERITY_MAP = ['CRITICAL' => 'Critical', 'HIGH' => 'High', 'MEDIUM' => 'Medium', 'LOW' => 'Low'];
+    public const SEVERITY_MAP = ['CRITICAL' => 'Extreme', 'HIGH' => 'High', 'MEDIUM' => 'Medium', 'LOW' => 'Low'];
 
     protected $guarded = [];
 
@@ -41,7 +45,7 @@ class Recommendation extends Model
     protected static function booted(): void
     {
         static::creating(function (Recommendation $recommendation) {
-            $recommendation->rec_code ??= static::nextCode((int) now()->year);
+            $recommendation->rec_code ??= static::nextCode((int) now()->year, $recommendation->finding_id);
             $recommendation->status ??= 'Open';
         });
 
@@ -51,26 +55,71 @@ class Recommendation extends Model
         });
     }
 
-    public static function nextCode(int $year): string
+    /**
+     * Nomor rekomendasi REC-YYYY-NNN-NN: NNN = nomor audit (satu per engagement / DTS, berurutan per tahun pembuatan),
+     * NN = urutan rekomendasi dalam audit itu. Rekomendasi berikutnya atas audit yang sama melanjutkan NN-nya.
+     */
+    public static function nextCode(int $year, ?int $findingId = null): string
+    {
+        $group = static::groupCodeFor($findingId);
+        if ($group) {
+            $last = static::where('rec_code', 'like', $group.'-%')->pluck('rec_code')
+                ->map(fn ($code) => (int) substr($code, strlen($group) + 1))->max() ?? 0;
+
+            return $group.'-'.str_pad((string) ($last + 1), 2, '0', STR_PAD_LEFT);
+        }
+
+        return static::nextGroupCode($year).'-01';
+    }
+
+    /** "REC-2026-001" — nomor audit dari kode rekomendasi (REC-2026-001-01). */
+    public static function groupCode(?string $code): ?string
+    {
+        return preg_match('/^(REC-\d{4}-\d{3})(?:-\d+)?$/', (string) $code, $m) ? $m[1] : ($code ?: null);
+    }
+
+    /** Nomor audit yang sudah dipakai rekomendasi lain atas engagement (atau temuan tanpa engagement) yang sama. */
+    private static function groupCodeFor(?int $findingId): ?string
+    {
+        $finding = $findingId ? Finding::find($findingId) : null;
+        if (! $finding) {
+            return null;
+        }
+        $siblings = $finding->audit_engagement_id
+            ? Finding::where('audit_engagement_id', $finding->audit_engagement_id)->pluck('id')
+            : collect([$finding->id]);
+        $code = static::whereIn('finding_id', $siblings)->where('rec_code', 'like', 'REC-____-___-%')->orderBy('rec_code')->value('rec_code');
+
+        return $code ? static::groupCode($code) : null;
+    }
+
+    private static function nextGroupCode(int $year): string
     {
         $prefix = "REC-{$year}-";
         $last = static::where('rec_code', 'like', $prefix.'%')->pluck('rec_code')
-            ->map(fn ($code) => (int) substr($code, strlen($prefix)))
+            ->map(fn ($code) => (int) substr($code, strlen($prefix), 3))
             ->max() ?? 0;
 
         return $prefix.str_pad((string) ($last + 1), 3, '0', STR_PAD_LEFT);
     }
 
-    /** Buat rekomendasi otomatis dari isi "Rekomendasi" temuan (DTS). */
+    /**
+     * Cadangan (mis. BATL disetujui sementara temuan belum punya rekomendasi): isi dari Matriks Tindak Lanjut
+     * Laporan bila sudah diisi, lalu Kesimpulan "Rekomendasi" DTS, selain itu isi "Rekomendasi" temuan (DTS).
+     */
     public static function createFromFinding(Finding $finding): ?self
     {
-        if (blank($finding->rekomendasi) || $finding->recommendations()->exists()) {
+        $mtl = LhpMtlItem::where('finding_id', $finding->id)->whereNotNull('rekomendasi')->latest('updated_at')->first();
+        $text = filled($mtl?->rekomendasi) ? $mtl->rekomendasi
+            : (filled($finding->kesimpulan_rekomendasi) ? $finding->kesimpulan_rekomendasi : $finding->plainText('rekomendasi'));
+        if (blank($text) || $finding->recommendations()->exists()) {
             return null;
         }
 
         return static::create([
             'finding_id' => $finding->id,
-            'recommendation' => $finding->rekomendasi,
+            'recommendation' => $text,
+            'temuan' => filled($mtl?->temuan) ? $mtl->temuan : ($finding->kesimpulan_temuan ?: null),
             'priority' => self::SEVERITY_MAP[$finding->severity] ?? 'Medium',
             'pic' => $finding->pic ?: ($finding->department->position ?? 'Pimpinan '.($finding->department->name ?? 'Group Divisi')),
             'target_date' => $finding->target_selesai ?? now()->addDays(30),
@@ -145,5 +194,11 @@ class Recommendation extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /** Engagement yang tahapnya disinkronkan saat rekomendasi disimpan (seluruh rekomendasi Closed → engagement Closed). */
+    public function stageEngagements(): Collection
+    {
+        return $this->finding()->first()?->stageEngagements() ?? collect();
     }
 }

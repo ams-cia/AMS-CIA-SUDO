@@ -199,7 +199,7 @@
 
             @if ($canDelete)
                 <form method="POST" action="{{ route('risk-assessments.destroy', $risk) }}"
-                    onsubmit="return confirm('Hapus risk assessment {{ $risk->risk_code }}? Penghapusan dicatat pada audit trail.')">
+                    data-confirm="Hapus risk assessment {{ $risk->risk_code }}? Penghapusan dicatat pada audit trail.">
                     @csrf
                     @method('DELETE')
                     <button type="submit" class="w-full py-2.5 bg-white border border-red-200 hover:bg-red-50 text-red-600 text-sm font-bold rounded-xl transition flex items-center justify-center gap-2">

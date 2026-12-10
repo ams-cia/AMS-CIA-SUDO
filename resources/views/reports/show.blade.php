@@ -12,7 +12,7 @@
             'gray' => 'text-gray-500 border-t-gray-400',
         ];
         $badge = [
-            'Critical' => 'bg-red-100 text-red-700', 'High' => 'bg-orange-50 text-orange-700', 'Medium' => 'bg-amber-100 text-amber-800', 'Low' => 'bg-green-50 text-green-700',
+            'Extreme' => 'bg-red-100 text-red-700', 'High' => 'bg-orange-50 text-orange-700', 'Medium' => 'bg-amber-100 text-amber-800', 'Low' => 'bg-green-50 text-green-700',
             'Overdue' => 'bg-red-50 text-red-700', 'Closed' => 'bg-green-50 text-green-700', 'Open' => 'bg-blue-50 text-blue-700', 'In Progress' => 'bg-indigo-50 text-indigo-700',
         ];
     @endphp
@@ -24,6 +24,9 @@
         :description="$report['description']"
     >
         <x-slot name="actions">
+            <a href="{{ route('reports.visual', ['report' => $report['key']] + $query) }}" class="px-4 py-2 bg-white hover:bg-gray-50 text-citilinkDarkGreen text-xs font-black rounded-xl shadow-md transition flex items-center gap-1.5">
+                <i class="fa-solid fa-chart-column"></i> Grafik
+            </a>
             <a href="{{ route('reports.pdf', ['report' => $report['key']] + $query) }}" class="px-4 py-2 bg-white hover:bg-gray-50 text-red-600 text-xs font-black rounded-xl shadow-md transition flex items-center gap-1.5">
                 <i class="fa-regular fa-file-pdf"></i> PDF
             </a>

@@ -2,6 +2,8 @@
 <x-app-layout>
     @php
         $next = $engagement->nextStage();
+        // Audit Program, KKP, DTS, dan Laporan hanya dibuka nama yang ada di SPT-nya
+        $canOpenAudit = \App\Support\AuditAccess::canOpenEngagement($engagement, auth()->user());
         $currentMeta = AuditEngagement::stageMeta($engagement->current_stage);
         // "3. Kertas Kerja Pemeriksaan (KKP)"; Closed = engagement ditutup; nama lain ditampilkan apa adanya
         $stageName = fn (?string $stage) => match (true) {
@@ -26,7 +28,7 @@
                 <a href="{{ route('audit-engagements.edit', $engagement) }}" class="px-4 py-2 bg-white/15 hover:bg-white/25 text-white text-xs font-bold rounded-xl transition flex items-center gap-1.5 border border-white/20">
                     <i class="fa-solid fa-pen"></i> Edit
                 </a>
-                <form method="POST" action="{{ route('audit-engagements.destroy', $engagement) }}" onsubmit="return confirm(@js("Hapus Audit Engagement {$engagement->engagement_code}?"))">
+                <form method="POST" action="{{ route('audit-engagements.destroy', $engagement) }}" data-confirm="{{ "Hapus Audit Engagement {$engagement->engagement_code}?" }}">
                     @csrf
                     @method('DELETE')
                     <button type="submit" class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-xl transition flex items-center gap-1.5">
@@ -63,33 +65,26 @@
         </div>
         @include('audit-engagements.partials.lifecycle', ['engagement' => $engagement, 'large' => true])
 
-        <!-- Pindah tahap -->
-        <div class="mt-6 pt-4 border-t border-gray-100 flex flex-wrap items-center gap-3">
+        <!-- Tahap berjalan otomatis mengikuti modul (tanpa tombol pindah tahap) -->
+        @php
+            $nextTrigger = [
+                'SPT' => 'SPT disetujui Penanggung Jawab.',
+                'Audit Program' => 'Audit Program Completed: disetujui Penanggung Jawab dan AP bertanda tangan diunggah Ketua Tim. KKP langsung dapat disusun Anggota Tim.',
+                'KKP' => 'seluruh KKP engagement berstatus Reviewed.',
+                'DTS' => 'seluruh temuan DTS mencapai tahap Persetujuan, atau LHP mulai disusun.',
+                'LHA' => 'LHP disetujui Penanggung Jawab (Executive Summary ikut selesai bersama LHP).',
+                'Executive Summary' => 'LHP disetujui Penanggung Jawab.',
+                'Monitoring Tindak Lanjut' => 'seluruh rekomendasi tindak lanjut berstatus Closed.',
+            ][$engagement->current_stage] ?? null;
+        @endphp
+        <div class="mt-6 pt-4 border-t border-gray-100 text-xs" data-auto-stage>
             @if ($next)
-                <form method="POST" action="{{ route('audit-engagements.stage', $engagement) }}">
-                    @csrf @method('PATCH')
-                    <input type="hidden" name="current_stage" value="{{ $next }}">
-                    <button class="px-4 py-2 bg-citilinkDarkGreen hover:bg-emerald-800 text-white text-xs font-bold rounded-lg inline-flex items-center gap-2">
-                        @if ($next === AuditEngagement::CLOSED)
-                            <i class="fa-solid fa-flag-checkered text-[10px]"></i> Tutup Engagement (Closed)
-                        @else
-                            Lanjut ke tahap <strong>{{ $stageName($next) }}</strong> <i class="fa-solid fa-arrow-right text-[10px]"></i>
-                        @endif
-                    </button>
-                </form>
+                <p class="text-gray-600"><i class="fa-solid fa-wand-magic-sparkles mr-1 text-citilinkDarkGreen"></i>
+                    Tahap berjalan <strong>otomatis</strong>. Engagement masuk tahap <strong>{{ $stageName($next) }}</strong> setelah {{ $nextTrigger }}
+                </p>
             @else
-                <span class="text-xs font-semibold text-green-700"><i class="fa-solid fa-flag-checkered"></i> Engagement sudah ditutup.</span>
+                <span class="font-semibold text-green-700"><i class="fa-solid fa-flag-checkered"></i> Engagement sudah ditutup.</span>
             @endif
-            <form method="POST" action="{{ route('audit-engagements.stage', $engagement) }}" class="flex items-center gap-2 ml-auto">
-                @csrf @method('PATCH')
-                <label for="current_stage" class="text-xs text-gray-500">Ubah tahap ke</label>
-                <select id="current_stage" name="current_stage" class="border-gray-300 rounded-lg text-xs focus:border-citilinkGreen focus:ring-citilinkGreen">
-                    @foreach (AuditEngagement::stageOptions() as $stage)
-                        <option value="{{ $stage }}" @selected($stage === $engagement->current_stage)>{{ $stageName($stage) }}</option>
-                    @endforeach
-                </select>
-                <button class="px-3 py-2 bg-white border border-gray-200 hover:border-citilinkGreen text-gray-700 text-xs font-bold rounded-lg">Simpan</button>
-            </form>
         </div>
     </div>
 
@@ -158,8 +153,10 @@
                     <div class="rounded-lg border p-3.5 {{ $stepClass('Audit Program') }}">
                         <p class="text-[11px] font-bold uppercase text-gray-400">{{ $stepNo('Audit Program') }} · Audit Program (AP)</p>
                         <p class="font-bold text-gray-900">{{ $procedureTotal }} prosedur · {{ $procedureDone }} selesai</p>
-                        <p class="text-xs text-gray-600">{{ $procedureStats['Reviewed'] ?? 0 }} direviu · {{ $procedureStats['In Progress'] ?? 0 }} berjalan · {{ $procedureStats['Not Started'] ?? 0 }} belum dimulai</p>
-                        <a href="{{ route('audit-programs.index', ['engagement' => $engagement->id]) }}" class="text-xs text-citilinkDarkGreen hover:underline">Buka Audit Program</a>
+                        <p class="text-xs text-gray-600">{{ $procedureStats['Reviewed'] ?? 0 }} ditinjau · {{ $procedureStats['In Progress'] ?? 0 }} berjalan · {{ $procedureStats['Not Started'] ?? 0 }} belum dimulai</p>
+                        @if ($canOpenAudit)
+                            <a href="{{ route('audit-programs.index', ['engagement' => $engagement->id]) }}" class="text-xs text-citilinkDarkGreen hover:underline">Buka Audit Program</a>
+                        @endif
                         @if (\App\Models\AuditProcedure::canCreateFor($engagement, auth()->user()))
                             <span class="text-gray-300">·</span>
                             <a href="{{ route('audit-programs.create', ['engagement' => $engagement->id]) }}" class="text-xs text-citilinkDarkGreen hover:underline">+ Tambah Prosedur</a>
@@ -168,22 +165,25 @@
                     <div class="rounded-lg border p-3.5 {{ $stepClass('KKP') }}">
                         <p class="text-[11px] font-bold uppercase text-gray-400">{{ $stepNo('KKP') }} · Kertas Kerja Pemeriksaan (KKP)</p>
                         <p class="font-bold text-gray-900">{{ $paperTotal }} KKP · {{ $paperStats['Reviewed'] ?? 0 }} reviewed</p>
-                        <p class="text-xs text-gray-600">{{ $paperStats['In Review'] ?? 0 }} menunggu reviu · {{ $paperStats['In Progress'] ?? 0 }} sedang disusun</p>
-                        <a href="{{ route('working-papers.index', ['engagement' => $engagement->id]) }}" class="text-xs text-citilinkDarkGreen hover:underline">Buka Kertas Kerja Pemeriksaan</a>
+                        <p class="text-xs text-gray-600">{{ $paperStats['In Review'] ?? 0 }} menunggu ditinjau · {{ $paperStats['In Progress'] ?? 0 }} sedang disusun</p>
+                        @if ($canOpenAudit)
+                            <a href="{{ route('working-papers.index', ['engagement' => $engagement->id]) }}" class="text-xs text-citilinkDarkGreen hover:underline">Buka Kertas Kerja Pemeriksaan</a>
+                        @endif
                     </div>
                     <div class="rounded-lg border p-3.5 {{ $stepClass('DTS') }}">
                         <p class="text-[11px] font-bold uppercase text-gray-400">{{ $stepNo('DTS') }} · Daftar Temuan Sementara (DTS)</p>
                         <p class="font-bold text-gray-900">{{ (int) ($findingStats->total ?? 0) }} temuan</p>
                         <p class="text-xs text-gray-600">{{ (int) ($findingStats->responded ?? 0) }} ditanggapi Group Divisi · {{ (int) ($findingStats->closed ?? 0) }} closed</p>
-                        @if ($engagement && \App\Models\Finding::canCreateFor($engagement, auth()->user()))
-                            <a href="{{ route('findings.create', ['engagement' => $engagement->id]) }}" class="text-xs text-citilinkDarkGreen hover:underline">+ Catat Temuan</a> ·
+                        @if ($canOpenAudit)
+                            <a href="{{ route('findings.index') }}" class="text-xs text-citilinkDarkGreen hover:underline">Buka Daftar Temuan Sementara</a>
                         @endif
-                        <a href="{{ route('findings.index') }}" class="text-xs text-citilinkDarkGreen hover:underline">Buka Daftar Temuan Sementara</a>
                     </div>
                     <div class="rounded-lg border p-3.5 {{ $stepClass('LHA') }}">
                         <p class="text-[11px] font-bold uppercase text-gray-400">{{ $stepNo('LHA') }} · Laporan Hasil Audit (LHA)</p>
                         <p class="font-bold text-gray-900">{{ $spt?->lhps_count ?? 0 }} laporan</p>
-                        <a href="{{ route('lhps.index') }}" class="text-xs text-citilinkDarkGreen hover:underline">Buka Laporan Audit</a>
+                        @if ($canOpenAudit)
+                            <a href="{{ route('lhps.index') }}" class="text-xs text-citilinkDarkGreen hover:underline">Buka Laporan Audit</a>
+                        @endif
                     </div>
                     <div class="rounded-lg border p-3.5 {{ $stepClass('Executive Summary') }}">
                         <p class="text-[11px] font-bold uppercase text-gray-400">{{ $stepNo('Executive Summary') }} · Executive Summary (EXSUM)</p>
@@ -208,7 +208,8 @@
                         <p class="text-sm font-bold text-gray-900">{{ $stageName($entry['stage']) }}</p>
                         <p class="text-[11px] text-gray-500">
                             {{ \Carbon\Carbon::parse($entry['at'])->locale('id')->translatedFormat('d M Y H:i') }}
-                            @if (! empty($entry['by'])) · {{ $entry['by'] }} @endif
+                            @if (! empty($entry['auto'])) · <span class="text-citilinkDarkGreen font-semibold"><i class="fa-solid fa-wand-magic-sparkles"></i> Otomatis</span>
+                            @elseif (! empty($entry['by'])) · {{ $entry['by'] }} @endif
                         </p>
                     </li>
                 @endforeach

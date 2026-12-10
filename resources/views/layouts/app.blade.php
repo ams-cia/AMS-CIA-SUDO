@@ -21,11 +21,12 @@
     @include('layouts.partials.sidebar')
 
     <!-- Main Content Wrapper -->
-    <div class="flex-1 flex flex-col min-w-0 bg-[#f8fafc]">
+    <div class="ams-shell flex-1 flex flex-col min-w-0 bg-[#f8fafc]">
         @include('layouts.partials.header')
 
         <!-- Page Content -->
-        <main class="flex-1 overflow-y-auto p-6 scrollbar-thin">
+        {{-- <x-app-layout form3d> → tampilan form 3D (resources/css/app.css, FORM 3D) --}}
+        <main class="ams-main flex-1 overflow-y-auto p-6 scrollbar-thin{{ $attributes->has('form3d') ? ' ams-form3d' : '' }}">
             {{ $slot }}
         </main>
     </div>
@@ -35,6 +36,8 @@
     @include('layouts.partials.modals.settings')
     @include('layouts.partials.modals.help')
     @include('layouts.partials.modals.logout')
+    @include('layouts.partials.upload-overlay')
+    @include('layouts.partials.confirm-dialog')
 
     {{-- Satu tag <script> untuk semua skrip header agar konstanta & fungsi tetap berbagi lingkup seperti semula --}}
     <script>

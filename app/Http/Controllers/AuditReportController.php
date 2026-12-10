@@ -7,6 +7,7 @@ use App\Models\AuditEngagement;
 use App\Models\AuditPlan;
 use App\Models\Department;
 use App\Support\AuditReportBuilder;
+use App\Support\AuditReportVisuals;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -50,6 +51,42 @@ class AuditReportController extends Controller
         ]);
     }
 
+    /** Tampilan grafik laporan (tombol "Grafik"): chart & bar otomatis dari data laporan yang sama. */
+    public function visual(Request $request, string $report): View
+    {
+        abort_unless(array_key_exists($report, AuditReportBuilder::REPORTS), 404);
+        [$year, $departmentId] = $this->filters($request);
+        $visuals = new AuditReportVisuals($year, $departmentId);
+        $this->log($request, $report, 'chart', $year, $departmentId);
+
+        return view('reports.visual', [
+            'report' => ['key' => $report] + AuditReportBuilder::REPORTS[$report] + $visuals->charts($report),
+            'reports' => AuditReportBuilder::REPORTS,
+            'year' => $year,
+            'departmentId' => $departmentId,
+            'departmentName' => $visuals->departmentName(),
+            'years' => $this->availableYears($year),
+            'departments' => Department::ordered()->get(['id', 'name', 'code', 'status']),
+        ]);
+    }
+
+    /** Flowchart alur audit (tombol "Flowchart"): Annual Audit → SPT → AP → KKP → DTS → Laporan → MTL dengan jumlah dokumen. */
+    public function flowchart(Request $request): View
+    {
+        [$year, $departmentId] = $this->filters($request);
+        $visuals = new AuditReportVisuals($year, $departmentId);
+        $this->log($request, 'flowchart', 'flowchart', $year, $departmentId);
+
+        return view('reports.flowchart', [
+            'flow' => $visuals->flow(),
+            'year' => $year,
+            'departmentId' => $departmentId,
+            'departmentName' => $visuals->departmentName(),
+            'years' => $this->availableYears($year),
+            'departments' => Department::ordered()->get(['id', 'name', 'code', 'status']),
+        ]);
+    }
+
     public function pdf(Request $request, string $report)
     {
         [$year, , $builder, $data] = $this->prepare($request, $report, 'pdf');
@@ -74,6 +111,13 @@ class AuditReportController extends Controller
         [$year, $departmentId] = $this->filters($request);
         $builder = new AuditReportBuilder($year, $departmentId);
 
+        $this->log($request, $report, $format, $year, $departmentId);
+
+        return [$year, $departmentId, $builder, $builder->build($report)];
+    }
+
+    private function log(Request $request, string $report, string $format, int $year, ?int $departmentId): void
+    {
         DB::table('report_logs')->insert([
             'report_key' => $report,
             'format' => $format,
@@ -82,8 +126,6 @@ class AuditReportController extends Controller
             'user_id' => $request->user()->id,
             'created_at' => now(),
         ]);
-
-        return [$year, $departmentId, $builder, $builder->build($report)];
     }
 
     private function filters(Request $request): array

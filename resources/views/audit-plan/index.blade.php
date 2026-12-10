@@ -4,10 +4,10 @@
 
     @php
         $palette = require resource_path('views/audit-plan/partials/palette.blade.php');
-        // Tahun selalu ikut di tautan tab status (null = Semua Tahun); default daftar = tahun terbaru
+        // Tahun selalu ikut di tautan tab status (null = Semua Tahun); default daftar = Semua Tahun (tahun terbaru di atas)
         $yearParam = $year ?? \App\Http\Controllers\AuditPlanController::ALL_YEARS;
         $filterQuery = array_filter(['search' => $search, 'division' => $divisionId], fn ($value) => filled($value)) + ['year' => $yearParam];
-        $hasFilter = filled($search) || $divisionId || $selectedStatus !== 'All' || $year !== $years->first();
+        $hasFilter = filled($search) || $divisionId || $selectedStatus !== 'All' || $year !== null;
         $inputClass = 'w-full border-gray-300 rounded-lg text-xs py-2 focus:border-citilinkGreen focus:ring-1 focus:ring-citilinkGreen';
         $labelClass = 'block text-[11px] font-bold text-gray-600 mb-1';
     @endphp
@@ -25,16 +25,22 @@
         {{-- Halaman utama tetap terlihat dan dapat dipakai saat side panel terbuka; di layar lebar isinya bergeser ke kiri --}}
         <div class="transition-[margin] duration-200" :class="open ? 'lg:mr-[24.5rem]' : ''">
             <x-feature-banner
+                badge="PKPT · RISK-BASED AUDIT PLANNING"
+                icon="fa-solid fa-calendar-check"
                 title="Annual Audit"
                 description="Penyusunan, pengawasan, dan pemantauan rencana pemeriksaan tahunan (PKPT) berbasis penilaian risiko (Risk-Based Audit Planning) PT Citilink Indonesia FY {{ date('Y') }}."
             >
-                @can('manage-annual-audit')
-                    <x-slot name="actions">
+                <x-slot name="actions">
+                    {{-- Progress Audit (timeline): dapat dibuka semua user; mengikuti tahun yang sedang dipilih --}}
+                    <a href="{{ route('audit-plans.charter', array_filter(['year' => $year])) }}" data-charter-link class="px-4 py-2.5 bg-white/15 hover:bg-white/25 text-white text-xs font-bold rounded-xl transition flex items-center gap-2 border border-white/20">
+                        <i class="fa-solid fa-chart-gantt"></i> Progress Audit
+                    </a>
+                    @can('manage-annual-audit')
                         <a href="{{ route('audit-plans.create') }}" class="px-4 py-2.5 bg-citilinkGreen hover:bg-emerald-400 text-citilinkDarkGreen text-xs font-black rounded-xl shadow-md transition flex items-center gap-2">
                             <i class="fa-solid fa-plus"></i> New Annual Audit
                         </a>
-                    </x-slot>
-                @endcan
+                    @endcan
+                </x-slot>
             </x-feature-banner>
 
             @if (session('status'))
@@ -48,18 +54,33 @@
                 </div>
             @endif
 
-            <!-- Top KPI Summary Cards -->
-            <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-                @foreach ([['Total Plans', $totalPlans, 'text-gray-800'], ['In Progress', $inProgressCount, 'text-blue-600'], ['Completed', $completedCount, 'text-citilinkGreen'], ['Planned', $plannedCount, 'text-purple-600']] as [$label, $value, $color])
-                    <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-5">
-                        <div class="text-3xl font-extrabold {{ $color }}">{{ $value }}</div>
-                        <div class="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mt-1">{{ $label }}</div>
-                    </div>
+            <!-- Ringkasan: klik kartu untuk menyaring status (filter tahun / Group Divisi / pencarian tetap) -->
+            <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4 mb-6" data-plan-stats>
+                @foreach ([
+                    ['All', 'Total Annual Audit', $totalPlans, 'text-citilinkDarkGreen', 'border-t-citilinkDarkGreen', 'fa-calendar-check'],
+                    ['Planned', 'Planned', $plannedCount, 'text-gray-700', 'border-t-gray-400', 'fa-clipboard-list'],
+                    ['In Progress', 'In Progress', $inProgressCount, 'text-blue-600', 'border-t-blue-500', 'fa-person-running'],
+                    ['Completed', 'Completed', $completedCount, 'text-emerald-600', 'border-t-emerald-500', 'fa-circle-check'],
+                ] as [$key, $label, $value, $color, $border, $icon])
+                    <a href="{{ route('audit-plans.index', $filterQuery + ($key === 'All' ? [] : ['status' => $key])) }}"
+                        class="block bg-white rounded-xl shadow-sm border border-gray-100 border-t-4 {{ $border }} p-4 hover:shadow-md transition {{ $selectedStatus === $key ? 'ring-2 ring-citilinkGreen' : '' }}">
+                        <p class="text-3xl font-black {{ $color }}">{{ $value }}</p>
+                        <p class="mt-1 text-[11px] font-bold uppercase tracking-wider text-gray-500"><i class="fa-solid {{ $icon }} mr-1"></i> {{ $label }}</p>
+                    </a>
                 @endforeach
+                <div class="col-span-2 md:col-span-1 bg-gradient-to-br from-citilinkDarkGreen to-emerald-700 rounded-xl shadow-sm p-4 text-white" data-plan-progress>
+                    <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-100">Rata-rata Progress</p>
+                    <p class="mt-1 text-3xl font-black">{{ $avgProgress }}%</p>
+                    <div class="mt-2 h-1.5 rounded-full bg-white/20 overflow-hidden">
+                        <div class="h-full rounded-full bg-citilinkGreen" style="width: {{ $avgProgress }}%"></div>
+                    </div>
+                    <p class="mt-1.5 text-[10px] text-emerald-100">{{ $year ? 'Tahun '.$year : 'Semua tahun' }} · {{ $completedCount }} dari {{ $totalPlans }} Completed</p>
+                </div>
             </div>
 
             <!-- Search, Filter Group Divisi, Status Tabs -->
             <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-6 space-y-4">
+                <h3 class="font-bold text-gray-700 text-sm"><i class="fa-solid fa-filter mr-2 text-citilinkDarkGreen"></i> Cari &amp; Saring Annual Audit</h3>
                 <form action="{{ route('audit-plans.index') }}" method="GET" class="flex flex-col sm:flex-row sm:items-center gap-3" role="search">
                     @if ($selectedStatus !== 'All')
                         <input type="hidden" name="status" value="{{ $selectedStatus }}">
@@ -82,7 +103,7 @@
                         @endforeach
                     </select>
 
-                    {{-- Default tahun terbaru; Semua Tahun menampilkan seluruh tahun (terbaru di atas) --}}
+                    {{-- Default Semua Tahun (tahun terbaru di atas, mulai halaman 1); pilih tahun untuk menyaring --}}
                     <select name="year" aria-label="Filter Tahun" onchange="this.form.submit()"
                         class="sm:w-40 border border-gray-200 rounded-lg text-xs py-2 pl-3 pr-8 focus:ring-1 focus:ring-citilinkGreen focus:border-citilinkGreen">
                         <option value="{{ \App\Http\Controllers\AuditPlanController::ALL_YEARS }}" @selected($year === null)>Semua Tahun</option>
@@ -97,10 +118,11 @@
                 </form>
 
                 <div class="flex flex-wrap items-center gap-1">
+                    @php $tabCounts = ['All' => $totalPlans, 'Planned' => $plannedCount, 'In Progress' => $inProgressCount, 'Completed' => $completedCount]; @endphp
                     @foreach (['All', ...AuditPlan::STATUSES] as $st)
                         <a href="{{ route('audit-plans.index', $filterQuery + ($st === 'All' ? [] : ['status' => $st])) }}"
-                            class="px-3 py-1.5 rounded-md text-xs font-semibold transition {{ $selectedStatus === $st ? 'bg-citilinkDarkGreen text-white shadow-sm' : 'bg-gray-100 text-gray-600 hover:bg-gray-200' }}">
-                            {{ $st }}
+                            class="px-3 py-1.5 rounded-lg border text-[11px] font-bold transition {{ $selectedStatus === $st ? 'bg-citilinkDarkGreen text-white border-citilinkDarkGreen shadow-sm' : 'bg-white text-gray-600 border-gray-200 hover:border-citilinkGreen' }}">
+                            {{ $st === 'All' ? 'Semua' : $st }} <span class="ml-1 opacity-70">{{ $tabCounts[$st] ?? 0 }}</span>
                         </a>
                     @endforeach
                     <span class="ml-auto text-[11px] text-gray-500">
@@ -115,14 +137,16 @@
 
             <!-- Main Annual Audit Data Table -->
             <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+                <div class="p-4 border-b border-gray-100 bg-gray-50 flex flex-wrap items-center justify-between gap-2">
+                    <h3 class="font-bold text-gray-700 text-sm"><i class="fa-solid fa-list-check mr-2 text-citilinkDarkGreen"></i> Daftar Program Kerja Pengawasan Tahunan</h3>
+                    <span class="text-xs text-gray-500">{{ $year ? 'Tahun '.$year : 'Semua tahun' }} · {{ $auditPlans->total() }} Annual Audit</span>
+                </div>
                 <div class="overflow-x-auto">
                     <table class="w-full text-left border-collapse">
                         <thead>
-                            <tr class="bg-gray-50 border-b border-gray-100 text-[10px] font-bold text-gray-500 uppercase tracking-wider">
+                            <tr class="bg-gray-100/70 border-b border-gray-200 text-[11px] font-bold text-gray-600 uppercase tracking-wider">
                                 <th class="py-3 px-4">Audit ID</th>
-                                <th class="py-3 px-4">Tahun</th>
                                 <th class="py-3 px-4">Program Kerja Audit</th>
-                                <th class="py-3 px-4">Type</th>
                                 <th class="py-3 px-4">Group Divisi</th>
                                 <th class="py-3 px-4">Prioritas</th>
                                 <th class="py-3 px-4">Progress</th>
@@ -135,7 +159,7 @@
                                 @include('audit-plan.partials.row', ['plan' => $plan])
                             @empty
                                 <tr>
-                                    <td colspan="9" class="text-center py-12 text-gray-500">
+                                    <td colspan="7" class="text-center py-12 text-gray-500">
                                         <i class="fa-regular fa-folder-open text-3xl mb-2 block text-gray-400"></i>
                                         @if ($hasFilter)
                                             Annual Audit tidak ditemukan untuk pencarian atau filter ini.
@@ -341,7 +365,7 @@
                         @can('manage-data')
                             <div class="flex items-center justify-between gap-2 text-[11px]">
                                 <form method="POST" :action="plan.urls.destroy"
-                                    @submit="if (!confirm('Hapus Annual Audit ' + plan.audit_id + ' — ' + plan.title + '?')) $event.preventDefault()">
+                                    :data-confirm="'Hapus Annual Audit ' + plan.audit_id + ' — ' + plan.title + '?'">
                                     @csrf
                                     @method('DELETE')
                                     <button type="submit" class="font-bold text-red-600 hover:underline"><i class="fa-solid fa-trash-can mr-1"></i>Hapus Annual Audit</button>
@@ -448,12 +472,15 @@
 
                         <div>
                             <label for="plan-penyelia" class="{{ $labelClass }}">Penyelia</label>
-                            <select id="plan-penyelia" x-model="form.penyelia_id" class="{{ $inputClass }}">
+                            {{-- Belum ditetapkan: isian oranye terang; Penanggungjawab diberi notifikasi untuk memilih Penyelia --}}
+                            <select id="plan-penyelia" x-model="form.penyelia_id" class="{{ $inputClass }}" data-penyelia-empty
+                                :class="!form.penyelia_id ? '!bg-orange-200 !border-orange-500 !text-orange-900 font-semibold' : ''">
                                 <option value="">Belum ditetapkan</option>
                                 @foreach ($penyeliaOptions as $option)
                                     <option value="{{ $option->id }}">{{ $option->formatted_name }}</option>
                                 @endforeach
                             </select>
+                            <p class="mt-1 text-[10px] font-semibold text-orange-700" x-show="!form.penyelia_id"><i class="fa-solid fa-bell mr-1"></i>Penyelia belum ditetapkan — Penanggungjawab diberi notifikasi untuk memilih Penyelia.</p>
                             <p class="mt-1 text-[10px] text-gray-400">Hanya Penyelia yang dipilih di sini yang dapat membuat SPT dari Annual Audit ini.</p>
                             <p class="mt-1 text-[11px] text-red-600" x-show="fieldError('penyelia_id')" x-text="fieldError('penyelia_id')"></p>
                         </div>

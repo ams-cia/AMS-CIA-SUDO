@@ -33,3 +33,6 @@ Thumbs.db
 /DA-00*SPT.DOCX
 /Internal Audit Manual (IAM) 2023.pdf
 /UI CIA ver. 01.4.2 - 6 Nov 2024.xlsx
+
+# Mesin editor Word/Excel (±250 MB), dipasang dengan `php artisan office:install`
+/public/vendor/onlyoffice

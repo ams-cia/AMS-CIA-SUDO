@@ -1,4 +1,4 @@
-<x-app-layout>
+<x-app-layout form3d>
     <x-feature-banner
         title="Profil Pengguna & Keamanan"
         description="Kelola informasi akun pengguna, pembaruan kata sandi, serta otorisasi akses dalam sistem Audit Management System (AMS) Citilink."

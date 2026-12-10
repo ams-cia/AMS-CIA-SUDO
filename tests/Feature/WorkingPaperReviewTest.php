@@ -12,7 +12,7 @@ use App\Models\WorkingPaperComment;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
-/** Reviu KKP oleh Ketua Tim ala Google Docs (highlight + komentar), sama seperti review draft SPT. */
+/** Tinjauan KKP oleh Ketua Tim ala Google Docs (highlight + komentar), sama seperti review draft SPT. */
 class WorkingPaperReviewTest extends TestCase
 {
     use RefreshDatabase;
@@ -65,7 +65,15 @@ class WorkingPaperReviewTest extends TestCase
         ])->assertRedirect();
 
         $this->paper = WorkingPaper::sole();
-        $this->paper->update(['status' => 'In Review', 'submitted_at' => now()]);
+        // Seluruh Judul KKP sudah diajukan → KKP In Review
+        $this->paper->sections()->update(['review_status' => 'submitted', 'submitted_at' => now()]);
+        $this->paper->refreshStatus();
+    }
+
+    /** Ketua Tim mengembalikan / menyetujui satu Judul KKP. */
+    private function reviewSection(int $index, string $action, ?string $note = null)
+    {
+        return $this->actingAs($this->lead)->patch(route('working-papers.sections.review', [$this->paper, $this->paper->sections[$index]]), array_filter(['action' => $action, 'review_note' => $note]));
     }
 
     private function section(int $index): int
@@ -120,36 +128,39 @@ class WorkingPaperReviewTest extends TestCase
         $this->actingAs($this->lead)->get(route('working-papers.show', $this->paper))
             ->assertOk()
             ->assertSee('Komentar Review')
-            ->assertSee('Mode Reviu KKP')
+            ->assertSee('Mode Tinjauan KKP')
             ->assertSee('Tambah komentar')
             ->assertSee('data-section="paper.tujuan"', false)
             ->assertSee('data-section="s'.$this->section(0).'.kondisi"', false)
             ->assertSee('data-section="s'.$this->section(1).'.title"', false)
-            ->assertSee('Komentar umum.');
+            ->assertSee('Komentar umum.')
+            // Ruang kerja review: satu item per Judul KKP, aksi per Judul KKP, dan data dokumen yang menunjuk letaknya
+            ->assertSee('data-rvw-chip="'.$this->section(0).'"', false)->assertSee('data-section-review="2"', false)
+            ->assertSee('data-target="[data-section=&quot;s'.$this->section(1).'.kondisi&quot;]"', false);
 
-        // KKP berstatus In Progress tanpa komentar: panel reviu tidak ditampilkan
+        // Tidak ada Judul KKP yang menunggu approval dan tanpa komentar: panel tinjauan tidak ditampilkan
         WorkingPaperComment::query()->delete();
-        $this->paper->update(['status' => 'In Progress']);
-        $this->actingAs($this->auditor)->get(route('working-papers.show', $this->paper))->assertOk()->assertDontSee('Mode Reviu KKP');
+        $this->paper->sections()->update(['review_status' => 'draft']);
+        $this->paper->refreshStatus();
+        $this->actingAs($this->auditor)->get(route('working-papers.show', $this->paper))->assertOk()->assertDontSee('Mode Tinjauan KKP');
     }
 
     public function test_return_for_revision_with_comments_and_fix_through_edit_form(): void
     {
-        // Tanpa komentar terbuka, catatan reviu wajib
-        $this->actingAs($this->lead)->patch(route('working-papers.status', $this->paper), ['status' => 'In Progress'])
-            ->assertSessionHasErrors('review_note');
+        // Tanpa komentar terbuka pada Judul KKP itu, catatan tinjauan wajib
+        $this->reviewSection(0, 'return')->assertSessionHasErrors('review_note');
 
         $key = 's'.$this->section(0).'.kondisi';
         $this->comment($this->lead, ['section' => $key, 'quote' => 'vendor A', 'start_offset' => 35, 'end_offset' => 43, 'body' => 'Sebutkan nama vendor lengkap.']);
         $this->comment($this->lead, ['section' => 'paper.tujuan', 'quote' => 'Baris kedua.', 'start_offset' => 34, 'end_offset' => 46, 'body' => 'Hapus baris ini.']);
 
-        // Dengan komentar terbuka, dapat dikembalikan tanpa catatan
-        $this->actingAs($this->lead)->patch(route('working-papers.status', $this->paper), ['status' => 'In Progress'])->assertRedirect()->assertSessionHasNoErrors();
-        $this->assertSame('In Progress', $this->paper->fresh()->status);
+        // Dengan komentar terbuka pada Judul KKP itu, dapat dikembalikan tanpa catatan
+        $this->reviewSection(0, 'return')->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame(['returned', 'In Progress'], [$this->paper->sections[0]->fresh()->review_status, $this->paper->fresh()->status]);
 
         // Form edit menampilkan daftar revisi
         $this->actingAs($this->auditor)->get(route('working-papers.edit', $this->paper))
-            ->assertOk()->assertSee('2 komentar reviu perlu ditindaklanjuti')->assertSee('Sebutkan nama vendor lengkap.');
+            ->assertOk()->assertSee('2 komentar tinjauan perlu ditindaklanjuti')->assertSee('Sebutkan nama vendor lengkap.');
 
         // Penyusun memperbaiki: teks di depan bertambah (highlight bergeser), baris yang dikomentari dihapus (terlepas)
         AuditProcedure::sole()->update(['objective' => 'Memastikan pembayaran vendor sah.']);
@@ -181,11 +192,12 @@ class WorkingPaperReviewTest extends TestCase
     public function test_comments_are_read_only_after_reviewed(): void
     {
         $this->comment($this->lead, ['body' => 'Cek ulang angka.']);
-        $this->actingAs($this->lead)->patch(route('working-papers.status', $this->paper), ['status' => 'Reviewed']);
+        $this->reviewSection(0, 'approve');
+        $this->reviewSection(1, 'approve');
         $this->assertSame('Reviewed', $this->paper->fresh()->status);
 
         $this->comment($this->lead, ['body' => 'Satu lagi.'])->assertForbidden();
         $this->actingAs($this->lead)->get(route('working-papers.show', $this->paper))
-            ->assertOk()->assertSee('Komentar Review')->assertSee('Cek ulang angka.')->assertDontSee('Mode Reviu KKP');
+            ->assertOk()->assertSee('Komentar Review')->assertSee('Cek ulang angka.')->assertDontSee('Mode Tinjauan KKP');
     }
 }

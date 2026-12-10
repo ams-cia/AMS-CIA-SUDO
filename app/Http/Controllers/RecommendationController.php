@@ -6,6 +6,7 @@ use App\Models\Finding;
 use App\Models\Recommendation;
 use App\Models\User;
 use App\Notifications\AuditActivity;
+use App\Support\Overdue;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -22,35 +23,121 @@ class RecommendationController extends Controller
 
     public function index(): View
     {
-        $recommendations = Recommendation::with(['finding.department'])->orderBy('rec_code')->get();
+        $user = request()->user();
+        $recommendations = Recommendation::with(['finding.department.directorate', 'finding.divisions.directorate', 'finding.directorate', 'finding.directorates',
+            'finding.engagement.spt.anggotaTim', 'finding.engagement.spt.auditPlan', 'finding.engagement.procedures', 'finding.spt.anggotaTim', 'finding.spt.auditPlan'])
+            ->orderBy('rec_code')->get();
+        // Kelompok = audit (engagement / DTS) temuan, sama dengan pengelompokan menu DTS
+        $groupOf = fn (Recommendation $r) => $r->finding?->audit_engagement_id ? 'e'.$r->finding->audit_engagement_id : ($r->finding ? 'f'.$r->finding_id : 'r'.$r->id);
 
         $counts = array_fill_keys(Recommendation::DISPLAY_STATUSES, 0);
         foreach ($recommendations as $recommendation) {
             $counts[$recommendation->display_status]++;
         }
         $total = $recommendations->count();
+        $openable = Finding::visibleTo($user)->pluck('id')->flip(); // tautan DTS hanya bagi nama di SPT temuan
+        $departments = $recommendations->pluck('finding.department')->filter()->unique('id')->sortBy('name')->values();
 
         return view('recommendations.index', [
             'counts' => $counts,
             'total' => $total,
             'closedRate' => $total ? (int) round($counts['Closed'] / $total * 100) : 0,
-            'canCreate' => request()->user()->isAdministrator() || $this->manageableFindings(request()->user())->isNotEmpty(),
+            'priorityCounts' => $recommendations->countBy('priority'),
+            'divisions' => $departments,
+            'canCreate' => $user->isAdministrator() || $this->manageableFindings($user)->isNotEmpty(),
+            'groups' => $this->auditGroups($recommendations, $groupOf, $user),
             'rows' => $recommendations->map(fn (Recommendation $r) => [
                 'id' => $r->id,
+                'group' => $groupOf($r),
                 'code' => $r->rec_code,
                 'finding_code' => $r->finding?->nomor_dts,
                 'finding' => $r->finding?->title,
+                // Temuan dari Matriks Tindak Lanjut Laporan (isian bebas Penyelia)
+                'temuan' => $r->temuan,
+                'finding_url' => $r->finding && $openable->has($r->finding_id) ? route('findings.show', $r->finding) : null,
                 'department' => $r->finding?->department?->name ?? '-',
+                'department_id' => $r->finding?->department?->id,
+                'department_code' => $r->finding?->department?->code,
+                'target_display' => $r->target_date->locale('id')->translatedFormat('d M Y'),
+                // Sisa hari menuju target (negatif = lewat); tidak ditampilkan bila sudah Closed
+                'days_left' => $r->display_status === 'Closed' ? null : (int) today()->diffInDays($r->target_date, false),
+                'due_label' => $r->display_status === 'Closed' ? null : Overdue::dueLabel($r->target_date),
                 'risk' => $r->risk_level,
                 'priority' => $r->priority,
                 'recommendation' => $r->recommendation,
                 'pic' => $r->pic,
+                // Halaman utama hanya menampilkan kode (UIC & Direktorat); nama lengkap ada di detail / tooltip
+                'pic_code' => $r->finding?->uicCodes() ?: null,
+                'directorate_code' => $r->finding?->directorateCodes() ?: null,
+                'directorate' => $r->finding?->directorateLabels() ?: null,
                 'target' => $r->target_date->toDateString(),
                 'status' => $r->display_status,
                 'url' => route('recommendations.show', $r),
                 'edit_url' => route('recommendations.edit', $r),
                 'delete_url' => route('recommendations.destroy', $r),
             ])->values(),
+        ]);
+    }
+
+    /**
+     * Baris utama daftar rekomendasi: satu baris per audit — ID Recommendations (REC-YYYY-NNN), Judul Audit (perihal SPT); rekomendasinya
+     * dibuka / ditutup di bawahnya. Audit dari SPT tempat user terlibat paling atas, lalu tahun & nomor terbaru.
+     */
+    private function auditGroups(Collection $recommendations, \Closure $groupOf, User $user): Collection
+    {
+        return $recommendations->groupBy($groupOf)->map(function (Collection $group, string $key) use ($user) {
+            $finding = $group->first()->finding;
+            $engagement = $finding?->engagement;
+            $spt = $engagement?->spt ?? $finding?->spt;
+            $dts = $engagement ? Finding::documentNumber($engagement) : ($finding?->nomor_dts ?? '-');
+            $roles = $spt ? array_values(array_diff($spt->rolesOf($user), ['Pembuat SPT'])) : [];
+
+            return [
+                'id' => $key,
+                // ID Recommendations = nomor audit rekomendasi (REC-2026-001); tiap rekomendasi REC-2026-001-01, -02, ...
+                'code' => Recommendation::groupCode($group->min('rec_code')) ?? '-',
+                'dts' => $dts,
+                'year' => preg_match('/^DTS-(\d{4})-/', (string) $dts, $m) ? $m[1] : (string) ($spt?->listYear() ?? ''),
+                'title' => $spt?->perihal ?: ($engagement?->title ?: ($engagement?->audit_program_title ?? $finding?->title ?? '-')),
+                'spt' => $spt?->nomor_surat,
+                'engagement' => $engagement?->engagement_code,
+                'roles' => $roles,
+                'mine' => $roles !== [],
+                'url' => preg_match('/^REC-\d{4}-\d{3}$/', (string) Recommendation::groupCode($group->min('rec_code')))
+                    ? route('recommendations.audit', Recommendation::groupCode($group->min('rec_code'))) : null,
+            ];
+        })->sort(fn ($a, $b) => [! $a['mine'], $b['year'], $b['code']] <=> [! $b['mine'], $a['year'], $a['code']])->values();
+    }
+
+    /** Detail seluruh rekomendasi satu audit (REC-YYYY-NNN): ringkasan audit + setiap sub rekomendasi (REC-YYYY-NNN-NN). */
+    public function audit(string $code): View
+    {
+        $recommendations = Recommendation::with(['finding.department.directorate', 'finding.divisions.directorate', 'finding.directorate', 'finding.directorates',
+            'finding.engagement.spt', 'finding.engagement.department', 'finding.spt', 'finding.workingPaper', 'documents', 'creator'])
+            ->where('rec_code', 'like', $code.'-%')->orderBy('rec_code')->get();
+        abort_if($recommendations->isEmpty(), 404);
+
+        $finding = $recommendations->first()->finding;
+        $engagement = $finding?->engagement;
+        $spt = $engagement?->spt ?? $finding?->spt;
+        $counts = array_fill_keys(Recommendation::DISPLAY_STATUSES, 0);
+        foreach ($recommendations as $recommendation) {
+            $counts[$recommendation->display_status]++;
+        }
+        $user = request()->user();
+
+        return view('recommendations.audit', [
+            'code' => $code,
+            'recommendations' => $recommendations,
+            'counts' => $counts,
+            'closedRate' => (int) round($counts['Closed'] / $recommendations->count() * 100),
+            'title' => $spt?->perihal ?: ($engagement?->title ?: ($finding?->title ?? '-')),
+            'spt' => $spt,
+            'engagement' => $engagement,
+            'dts' => $engagement ? Finding::documentNumber($engagement) : $finding?->nomor_dts,
+            'dtsUrl' => $finding?->isVisibleTo($user) ? route('findings.show', $engagement ? [$finding, 'scope' => 'dts'] : $finding) : null,
+            'department' => $engagement?->department?->name ?? $finding?->department?->name,
+            'canEdit' => $recommendations->mapWithKeys(fn (Recommendation $r) => [$r->id => Recommendation::canManageFor($r->finding, $user)]),
         ]);
     }
 
@@ -80,7 +167,7 @@ class RecommendationController extends Controller
             'Rekomendasi baru untuk dipantau',
             "{$recommendation->rec_code} atas {$finding->nomor_dts} — PIC {$recommendation->pic}, target {$recommendation->target_date->format('Y-m-d')}.",
             route('recommendations.show', $recommendation),
-            important: in_array($recommendation->priority, ['Critical', 'High'], true),
+            important: $recommendation->priority === 'High',
         ))->sendTo($finding->assignedTo, $finding->spt?->ketuaTim);
 
         return redirect()->route('recommendations.show', $recommendation)
@@ -89,10 +176,12 @@ class RecommendationController extends Controller
 
     public function show(Recommendation $recommendation): View
     {
-        $recommendation->load(['finding.department', 'finding.spt', 'finding.workingPaper', 'finding.recommendations', 'documents.uploader', 'closer', 'creator']);
+        $recommendation->load(['finding.department.directorate', 'finding.divisions.directorate', 'finding.directorate', 'finding.directorates', 'finding.spt', 'finding.workingPaper', 'finding.recommendations', 'documents.uploader', 'closer', 'creator']);
 
         return view('recommendations.show', [
             'recommendation' => $recommendation,
+            // Kartu DTS & KKP dapat dibuka hanya oleh nama di SPT temuan
+            'canOpenAudit' => (bool) $recommendation->finding?->isVisibleTo(request()->user()),
             'canEdit' => Recommendation::canManageFor($recommendation->finding, request()->user()),
         ]);
     }
@@ -220,7 +309,7 @@ class RecommendationController extends Controller
         return [
             'recommendation' => $recommendation,
             'findings' => $findings,
-            'previewCode' => $recommendation->rec_code ?? Recommendation::nextCode((int) now()->year),
+            'previewCode' => $recommendation->rec_code ?? Recommendation::nextCode((int) now()->year, $recommendation->finding_id ? (int) $recommendation->finding_id : null),
         ];
     }
 }

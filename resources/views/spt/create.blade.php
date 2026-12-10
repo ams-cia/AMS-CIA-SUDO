@@ -1,6 +1,6 @@
 {{-- Form tambah & ubah SPT. Saat ubah, controller mengirim $spt (Administrator). --}}
 @php $editing = isset($spt); @endphp
-<x-app-layout>
+<x-app-layout form3d>
     <x-slot name="header">
         Surat Perintah Tugas
     </x-slot>

@@ -1,0 +1,57 @@
+<div class="kkp-arial">
+<p class="kkp-center kkp-title">KERTAS KERJA PEMERIKSAAN</p>
+<p class="kkp-center"><em>{{judul_pemeriksaan}}</em></p>
+<p class="kkp-center"><strong>Ref. : </strong><em>{{ref_spt}}</em></p>
+<p class="kkp-blank">&nbsp;</p>
+<div class="kkp-identity">
+<div class="kkp-row"><span class="kkp-row-label">Obyek Pemeriksaan</span><span class="kkp-row-colon">:&nbsp;</span><span class="kkp-row-value">{{obyek}}</span></div>
+<div class="kkp-row"><span class="kkp-row-label">Periode Pemeriksaan</span><span class="kkp-row-colon">:&nbsp;</span><span class="kkp-row-value">{{periode}}</span></div>
+<div class="kkp-row"><span class="kkp-row-label">Sasaran Pemeriksaan</span><span class="kkp-row-colon">:&nbsp;</span><div class="kkp-row-value">{{sasaran}}</div></div>
+</div>
+</div>
+<p class="kkp-blank">&nbsp;</p>
+<div class="kkp-plan">
+<div class="kkp-plan-block"><p>Tujuan Pemeriksaan :</p><div class="kkp-plan-value">{{tujuan}}</div></div>
+<div class="kkp-plan-block"><p>Ruang Lingkup Pemeriksaan :</p><div class="kkp-plan-value">{{ruang_lingkup}}</div></div>
+<div class="kkp-plan-block"><p>Identifikasi Resiko :</p><div class="kkp-plan-value">{{identifikasi_risiko}}</div></div>
+<div class="kkp-row"><span class="kkp-row-label">Teknik Pengumpulan dan Pengujian Data</span><span class="kkp-row-colon">:&nbsp;</span><div class="kkp-row-value">{{teknik}}</div></div>
+</div>
+<p class="kkp-blank">&nbsp;</p>
+<table class="kkp-table"><colgroup><col style="width: 42.4mm"><col style="width: 40mm"><col style="width: 30mm"><col style="width: 46.6mm"></colgroup>
+<tbody><tr><td>Nomor KKP</td><td>{{nomor_kkp}}</td><td>Tanggal</td><td>{{tanggal}}</td></tr></tbody>
+</table>
+<p class="kkp-blank">&nbsp;</p>
+<div data-repeat="judul_kkp" data-break="between">
+<div class="kkp-numbered"><span class="kkp-number">{{judul_kkp.nomor}}.</span>
+<table class="kkp-table"><colgroup><col style="width: 42.4mm"><col style="width: 116.6mm"></colgroup>
+<tbody>
+<tr><td><strong>Judul KKP</strong></td><td><strong>{{judul_kkp.judul}}</strong></td></tr>
+<tr><td>Disiapkan oleh</td><td>{{judul_kkp.disiapkan_oleh}}</td></tr>
+<tr><td>Direview oleh</td><td>{{judul_kkp.direview_oleh}}</td></tr>
+</tbody>
+</table>
+</div>
+<p class="kkp-blank">&nbsp;</p>
+<p class="kkp-blank">&nbsp;</p>
+<p><strong>HASIL ANALISIS</strong></p>
+<p class="kkp-blank">&nbsp;</p>
+<p class="kkp-label">Proses KONFIRMASI</p>
+<div>{{judul_kkp.proses_konfirmasi}}</div>
+<p class="kkp-blank">&nbsp;</p>
+<p class="kkp-blank">&nbsp;</p>
+<p class="kkp-blank">&nbsp;</p>
+<p class="kkp-label">Uraian KONDISI</p>
+<div>{{judul_kkp.kondisi}}</div>
+<p class="kkp-blank">&nbsp;</p>
+<p class="kkp-label">Uraian KRITERIA</p>
+<div>{{judul_kkp.kriteria}}</div>
+<p class="kkp-blank">&nbsp;</p>
+<p class="kkp-label">Uraian SEBAB</p>
+<div>{{judul_kkp.sebab}}</div>
+<p class="kkp-blank">&nbsp;</p>
+<p class="kkp-label">Uraian AKIBAT</p>
+<div>{{judul_kkp.akibat}}</div>
+<p class="kkp-blank">&nbsp;</p>
+<p class="kkp-label">Usulan REKOMENDASI</p>
+<div>{{judul_kkp.rekomendasi}}</div>
+</div>

@@ -3,10 +3,12 @@
 namespace App\Notifications;
 
 use App\Models\User;
+use App\Support\AuditAccess;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Notification as NotificationFacade;
 
 /**
@@ -97,6 +99,8 @@ class AuditActivity extends Notification
             ->unique('id')
             ->reject(fn (User $user) => $user->id === auth()->id())
             ->values();
+        // Judul & isi dokumen audit tidak dikirim kepada yang namanya tidak ada di SPT
+        $users = AuditAccess::recipients($users, $this->url);
 
         if ($users->isEmpty()) {
             return;
@@ -140,6 +144,22 @@ class AuditActivity extends Notification
         }
 
         return $mail->line('Email ini dikirim otomatis oleh Audit Management System. Notifikasi email dapat dimatikan di menu Pengaturan System & Tampilan.');
+    }
+
+    /**
+     * Daftar notifikasi siap tampil; notifikasi dokumen audit yang SPT-nya (kini) tidak mencantumkan user disamarkan.
+     *
+     * @param  iterable<DatabaseNotification>  $notifications
+     * @return Collection<int, array<string, mixed>>
+     */
+    public static function presentAll(iterable $notifications, User $user): Collection
+    {
+        $notifications = collect($notifications);
+        $hidden = AuditAccess::hiddenUrls($notifications->map(fn ($notification) => $notification->data['url'] ?? null), $user);
+
+        return $notifications->map(fn (DatabaseNotification $notification) => in_array($notification->data['url'] ?? null, $hidden, true)
+            ? ['title' => 'Dokumen audit terbatas', 'message' => 'Nama Anda tidak ada di SPT dokumen ini.', 'actor' => null] + static::present($notification)
+            : static::present($notification))->values();
     }
 
     /**

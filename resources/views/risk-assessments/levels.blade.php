@@ -8,7 +8,13 @@
         icon="fa-solid fa-sliders"
         title="Pengaturan Risk Level"
         description="Rentang Risk Score untuk setiap Risk Level. Perubahan langsung berlaku untuk input manual, import, daftar, dan dashboard."
-    />
+    >
+        @can('manage-system')
+            <x-slot name="actions">
+                @include('backend.partials.export-button', ['dataset' => 'risk-levels'])
+            </x-slot>
+        @endcan
+    </x-feature-banner>
 
     @include('risk-assessments.partials.nav')
 

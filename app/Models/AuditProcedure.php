@@ -2,8 +2,11 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\RestrictedToSpt;
+use App\Models\Concerns\SyncsEngagementStage;
 use App\Services\CalendarNotAvailableException;
 use App\Services\WorkDayCalculator;
+use App\Support\RichText;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -11,23 +14,33 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Collection;
 
 class AuditProcedure extends Model
 {
+    use RestrictedToSpt;
+    use SyncsEngagementStage;
+
     /** Urutan status penyelesaian prosedur. */
     public const STATUSES = [
         'Not Started' => 'Belum Dimulai',
         'In Progress' => 'Sedang Berjalan',
         'Completed' => 'Selesai',
-        'Penyelia Reviewed' => 'Direview oleh Penyelia',
-        'Reviewed' => 'Direview oleh Penanggungjawab',
+        'Penyelia Reviewed' => 'Approved Penyelia',
+        'Reviewed' => 'Approved Penanggung Jawab',
     ];
 
-    /** Judul & keterangan tahap pada stepper: status => [judul, keterangan]. */
+    /** Judul & keterangan status / tahap yang sudah tercapai (badge, tab filter, stepper bila sudah dicentang): status => [judul, keterangan]. */
     public const STEP_LABELS = [
         'Completed' => ['Submitted', 'Selesai disusun'],
-        'Penyelia Reviewed' => ['Direview oleh Penyelia', 'Diperiksa'],
-        'Reviewed' => ['Direview oleh Penanggungjawab', 'Disetujui'],
+        'Penyelia Reviewed' => ['Approved Penyelia', 'Disetujui Penyelia'],
+        'Reviewed' => ['Approved Penanggung Jawab', 'Disetujui Penanggung Jawab'],
+    ];
+
+    /** Judul tahap tinjauan yang belum disetujui (stepper): masih "Direview oleh ...". */
+    public const PENDING_STEP_LABELS = [
+        'Penyelia Reviewed' => ['Direview oleh Penyelia', 'Menunggu persetujuan'],
+        'Reviewed' => ['Direview oleh Penanggungjawab', 'Menunggu persetujuan'],
     ];
 
     /** Tahap terakhir (setelah status Reviewed): Ketua Tim mengunggah Audit Program bertanda tangan basah. */
@@ -37,12 +50,18 @@ class AuditProcedure extends Model
 
     public const SIGNED_TYPES = ['pdf', 'png', 'jpg', 'jpeg'];
 
-    /** Bagian dokumen DA-004AP berupa satu isian yang dapat diblok & dikomentari saat reviu: field => label. */
+    /** Bagian dokumen DA-004AP berupa satu isian yang dapat diblok & dikomentari saat tinjauan: field => label. */
     public const COMMENTABLE_FIELDS = [
         'objective' => 'I. Tujuan Pemeriksaan',
         'scope' => 'II. Ruang Lingkup Pemeriksaan',
         'risk_identification' => 'IV. Identifikasi Risiko',
     ];
+
+    /**
+     * Isian ber-editor rich text (TinyMCE + penggaris, seperti KKP/DTS): Tujuan, Ruang Lingkup, Identifikasi Risiko,
+     * dan teks tiap butir langkah kerja III & IV. Disimpan sebagai HTML bersih (RichText::clean); teks polos lama tetap sah.
+     */
+    public const RICH_FIELDS = ['objective', 'scope', 'risk_identification'];
 
     /** Baris berisi butir langkah kerja (tiap butir punya Pelaksana / Waktu / Keterangan): baris => kolom teks lama. */
     public const STEP_ROWS = ['pendahuluan' => 'preliminary_steps', 'lanjutan' => 'steps'];
@@ -64,6 +83,9 @@ class AuditProcedure extends Model
         'penyelesaian' => 'V. Penyelesaian Pemeriksaan',
     ];
 
+    /** Bagian I & II hanya punya Keterangan: Pelaksana & Waktu dihapus (permintaan user 2026-12-03). */
+    public const ROWS_WITHOUT_EXECUTOR = ['tujuan', 'ruang_lingkup'];
+
     /** V. Penyelesaian Pemeriksaan (tetap sesuai template). */
     public const COMPLETION_STEPS = [
         'Daftar Temuan Sementara', 'Konfirmasi Temuan', 'Daftar Temuan dan Rekomendasi Sementara', 'Exit Meeting',
@@ -75,7 +97,7 @@ class AuditProcedure extends Model
         'Compliance Testing' => 'Pengujian kepatuhan terhadap kebijakan & SOP.',
         'Analytical Review' => 'Analisis tren, rasio, dan varians.',
         'IT Audit Testing' => 'Pengujian kontrol sistem & akses TI.',
-        'Document Review & Interview' => 'Reviu dokumen dan wawancara pihak terkait.',
+        'Document Review & Interview' => 'Peninjauan dokumen dan wawancara pihak terkait.',
         'Observation & Walkthrough' => 'Observasi langsung dan penelusuran proses.',
         'Data Analytics (CAATs)' => 'Analisis data dengan teknik audit berbantuan komputer.',
         'Confirmation & Vouching' => 'Konfirmasi pihak ketiga dan penelusuran bukti.',
@@ -196,10 +218,48 @@ class AuditProcedure extends Model
             ->whereNotIn('id', AuditEngagement::whereNotNull('spt_id')->whereHas('procedures')->select('spt_id'));
     }
 
-    /** Ubah prosedur & unggah dokumen pendukung: Ketua Tim SPT engagement-nya, atau Administrator. */
+    /**
+     * Ubah isi Audit Program: Ketua Tim SPT engagement-nya selama belum disetujui (Approved) Penanggung Jawab,
+     * atau Administrator. Setelah Approved Penanggung Jawab, Ketua Tim tidak dapat mengubahnya lagi.
+     */
     public function canEdit(User $user): bool
     {
-        return $user->isAdministrator() || ($this->engagement?->spt !== null && static::isKetuaTimOf($this->engagement->spt, $user));
+        return $user->isAdministrator() || ($this->status !== 'Reviewed' && $this->isKetuaTim($user));
+    }
+
+    /** Edit terkunci untuk Ketua Tim karena Audit Program sudah Approved Penanggung Jawab. */
+    public function isEditLockedFor(User $user): bool
+    {
+        return ! $this->canEdit($user) && $this->isKetuaTim($user);
+    }
+
+    /** Unggah dokumen / file pendukung sesuai AP: Ketua Tim SPT engagement-nya (juga setelah disetujui), atau Administrator. */
+    public function canUploadDocuments(User $user): bool
+    {
+        return $user->isAdministrator() || $this->isKetuaTim($user);
+    }
+
+    private function isKetuaTim(User $user): bool
+    {
+        return $this->engagement?->spt !== null && static::isKetuaTimOf($this->engagement->spt, $user);
+    }
+
+    /** User adalah Ketua Tim pada SPT engagement Audit Program ini. */
+    public function isKetuaTimFor(User $user): bool
+    {
+        return $this->isKetuaTim($user);
+    }
+
+    /** Tombol "Buat" pada daftar: Ketua Tim SPT membuka form isi Audit Program selama belum Approved Penanggung Jawab. */
+    public function canFill(User $user): bool
+    {
+        return $this->status !== 'Reviewed' && $this->isKetuaTim($user);
+    }
+
+    /** Mulai pengerjaan (Not Started → In Progress): hanya Ketua Tim SPT engagement-nya, atau Administrator. */
+    public function canStart(User $user): bool
+    {
+        return $this->status === 'Not Started' && ($user->isAdministrator() || $this->isKetuaTim($user));
     }
 
     public function isDone(): bool
@@ -207,7 +267,7 @@ class AuditProcedure extends Model
         return in_array($this->status, ['Completed', 'Penyelia Reviewed', 'Reviewed'], true);
     }
 
-    /** Status berikutnya pada alur kerja (null = sudah direviu). */
+    /** Status berikutnya pada alur kerja (null = sudah ditinjau). */
     public function nextStatus(): ?string
     {
         $keys = array_keys(self::STATUSES);
@@ -227,12 +287,20 @@ class AuditProcedure extends Model
         return $this->isSigned() ? self::FINAL_STEP[0] : (self::STEP_LABELS[$this->status][0] ?? (string) $this->status);
     }
 
-    /** Indeks tahap berjalan pada stepper (STATUSES + tahap akhir Completed); tahap sebelum indeks ini selesai. */
+    /**
+     * Indeks tahap berjalan pada stepper (STATUSES + tahap akhir Completed); tahap sebelum indeks ini selesai (centang).
+     * Not Started / In Progress masih dikerjakan, sedangkan Submitted, Approved Penyelia, dan Approved Penanggung Jawab
+     * adalah aksi yang sudah dilakukan: tahapnya langsung dicentang dan tahap berikutnya menjadi tahap berjalan.
+     */
     public function stepIndex(): int
     {
         $index = (int) array_search($this->status, array_keys(self::STATUSES), true);
 
-        return $this->status === 'Reviewed' ? $index + ($this->isSigned() ? 2 : 1) : $index;
+        return match (true) {
+            $this->isSigned() => $index + 2,
+            in_array($this->status, ['Completed', 'Penyelia Reviewed', 'Reviewed'], true) => $index + 1,
+            default => $index,
+        };
     }
 
     /** Audit Program bertanda tangan basah diunggah hanya oleh Ketua Tim SPT, setelah disetujui Penanggungjawab. */
@@ -345,13 +413,23 @@ class AuditProcedure extends Model
         return $this->engagement?->spt === null && $user->isAdministrator();
     }
 
-    /** Tahap 1 reviu — "Direview oleh Penyelia": hanya Penyelia SPT, saat prosedur Completed. */
+    /** Tahap 1 tinjauan — "Direview oleh Penyelia": hanya Penyelia SPT, saat prosedur Completed. */
     public function canPenyeliaReview(User $user): bool
     {
         return $this->status === 'Completed' && ($this->isPenyelia($user) || $this->adminFallback($user));
     }
 
-    /** Tahap 2 reviu — "Direview oleh Penanggungjawab": hanya setelah diperiksa Penyelia. */
+    /**
+     * Selesaikan & ajukan untuk ditinjau (submit ke Penyelia): hanya Ketua Tim SPT engagement-nya, atau Administrator —
+     * sama dengan "Mulai Pengujian". Penyelia memeriksa (lalu meneruskan ke Penanggungjawab), bukan men-submit,
+     * meskipun ia juga tercatat sebagai auditor pelaksana; Penanggungjawab menyetujui setelah Penyelia memeriksa.
+     */
+    public function canProgress(User $user): bool
+    {
+        return $user->isAdministrator() || $this->isKetuaTim($user);
+    }
+
+    /** Tahap 2 tinjauan — "Direview oleh Penanggungjawab": hanya setelah diperiksa Penyelia. */
     public function canFinalReview(User $user): bool
     {
         return $this->status === 'Penyelia Reviewed' && ($this->isPenanggungjawab($user) || $this->adminFallback($user));
@@ -368,7 +446,7 @@ class AuditProcedure extends Model
         };
     }
 
-    /** Komentar reviu pada dokumen: Penyelia, Penanggungjawab, dan Ketua Tim selama belum disetujui Penanggungjawab. */
+    /** Komentar tinjauan pada dokumen: Penyelia, Penanggungjawab, dan Ketua Tim selama belum disetujui Penanggungjawab. */
     public function canComment(User $user): bool
     {
         $spt = $this->engagement?->spt;
@@ -391,7 +469,7 @@ class AuditProcedure extends Model
         };
     }
 
-    /** Penanggungjawab, Penyelia, dan Ketua Tim SPT (penerima notifikasi komentar reviu). */
+    /** Penanggungjawab, Penyelia, dan Ketua Tim SPT (penerima notifikasi komentar tinjauan). */
     public function reviewParticipants(): array
     {
         $spt = $this->engagement?->spt?->loadMissing(['penanggungjawab', 'penyelia', 'ketuaTim']);
@@ -399,8 +477,8 @@ class AuditProcedure extends Model
         return array_filter([$spt?->penanggungjawab, $spt?->penyelia, $spt?->ketuaTim]);
     }
 
-    /** Teks terkini suatu bagian dokumen seperti terbaca di halaman (dasar posisi komentar). */
-    public function sectionText(string $field): ?string
+    /** Isi mentah suatu bagian dokumen (isian I/II/IV atau butir "lanjutan.0"); null bila bagian tidak ada. */
+    public function sectionValue(string $field): ?string
     {
         if (isset(self::COMMENTABLE_FIELDS[$field])) {
             return str_replace("\r\n", "\n", (string) $this->{$field});
@@ -412,6 +490,37 @@ class AuditProcedure extends Model
         }
 
         return null;
+    }
+
+    /** HTML siap tampil: rich text dibersihkan (RichText); teks polos lama di-escape (tampil white-space: pre-line). */
+    public static function richHtml(?string $value): string
+    {
+        return RichText::isHtml($value) ? RichText::render(RichText::templateFont($value)) : e((string) $value);
+    }
+
+    public function sectionHtml(string $field): string
+    {
+        return static::richHtml($this->sectionValue($field));
+    }
+
+    /** Kelas elemen isian di dokumen: ap-rich untuk HTML (paragraf/daftar/tabel), selain itu teks polos pre-line. */
+    public function sectionClass(string $field): string
+    {
+        return RichText::isHtml($this->sectionValue($field)) ? 'ap-text ap-rich' : 'ap-text';
+    }
+
+    /** Teks terkini suatu bagian dokumen seperti terbaca di halaman (textContent; dasar posisi komentar). */
+    public function sectionText(string $field): ?string
+    {
+        $value = $this->sectionValue($field);
+
+        return $value === null ? null : RichText::text(static::richHtml($value));
+    }
+
+    /** Teks polos isian rich text (daftar, KKP, panel review, kolom lama). */
+    public function plainText(string $field): string
+    {
+        return RichText::plain($this->{$field});
     }
 
     public function comments(): HasMany
@@ -490,5 +599,11 @@ class AuditProcedure extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /** Engagement yang tahapnya disinkronkan saat prosedur disimpan (Audit Program Completed → tahap KKP). */
+    public function stageEngagements(): Collection
+    {
+        return collect([$this->engagement()->first()])->filter();
     }
 }

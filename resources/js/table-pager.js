@@ -69,6 +69,9 @@ window.amsRowTable = function () {
         pager: window.amsPager(),
 
         init() {
+            // Pencarian awal dari URL (?q=...), mis. tautan VIEW MTL dari Audit Bank ke menu Follow Up
+            this.search = new URLSearchParams(window.location.search).get('q') || '';
+
             const body = this.$el.querySelector('[data-pager-rows]');
             this.rows = body ? Array.from(body.children).filter(row => !row.hasAttribute('data-pager-skip')) : [];
 

@@ -7,6 +7,7 @@ use App\Models\AuditEngagement;
 use App\Models\AuditProcedure;
 use App\Models\Spt;
 use App\Notifications\AuditActivity;
+use App\Support\RichText;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -25,9 +26,23 @@ class AuditProgramController extends Controller
     public function index(Request $request): View
     {
         $user = $request->user();
-        $procedures = AuditProcedure::with(['engagement.spt', 'auditor', 'auditors'])
-            ->orderBy('procedure_code')
+        // Audit Program yang melibatkan user (peran pada SPT engagement-nya atau auditor pelaksana) paling atas,
+        // lalu tahun terbaru (kode APR-<tahun>-<nomor>), nomor terbaru di atas
+        $procedures = AuditProcedure::with(['engagement.spt.anggotaTim', 'engagement.spt.auditPlan', 'engagement.spt.ketuaTim', 'engagement.spt.penyelia', 'auditor', 'auditors'])
+            ->visibleTo($user)
+            ->orderByDesc('procedure_code')
             ->get();
+        $meta = $procedures->mapWithKeys(function (AuditProcedure $p) use ($user) {
+            $roles = $p->engagement?->spt ? $p->engagement->spt->rolesOf($user) : [];
+            if ($p->isAssigned($user) && ! in_array('Anggota Tim', $roles, true) && ! in_array('Ketua Tim', $roles, true)) {
+                $roles[] = 'Auditor Pelaksana';
+            }
+            $year = preg_match('/^APR-(\d{4})-/', (string) $p->procedure_code, $m) ? (int) $m[1] : (int) ($p->engagement?->start_date?->year ?? 0);
+
+            return [$p->id => ['roles' => array_values(array_diff($roles, ['Pembuat SPT'])), 'year' => $year]];
+        });
+        $procedures = $procedures->sort(fn (AuditProcedure $a, AuditProcedure $b) => [$meta[$a->id]['roles'] === [], $meta[$b->id]['year'], $b->procedure_code]
+            <=> [$meta[$b->id]['roles'] === [], $meta[$a->id]['year'], $a->procedure_code])->values();
 
         $counts = array_fill_keys(array_keys(AuditProcedure::STATUSES), 0);
         foreach ($procedures as $procedure) {
@@ -42,17 +57,35 @@ class AuditProgramController extends Controller
             'total' => $total,
             'done' => $done,
             'completion' => $total ? (int) round($done / $total * 100) : 0,
-            'engagements' => AuditEngagement::orderBy('engagement_code')->get(['id', 'engagement_code', 'title']),
+            'engagements' => AuditEngagement::openTo($user)->orderBy('engagement_code')->get(['id', 'engagement_code', 'title']),
             'selectedEngagement' => (string) $request->query('engagement', ''),
             // Tombol "Tambah Prosedur": hanya Ketua Tim pada salah satu SPT engagement
             'canCreate' => AuditProcedure::creatableSpts($request->user())->exists(),
             'rows' => $procedures->map(fn (AuditProcedure $p) => [
                 'id' => $p->id,
                 'code' => $p->procedure_code,
+                'year' => (string) $meta[$p->id]['year'],
+                'roles' => $meta[$p->id]['roles'],
+                'mine' => $meta[$p->id]['roles'] !== [],
+                'spt' => $p->engagement?->spt?->nomor_surat,
+                'ketua_tim' => $p->engagement?->spt?->ketuaTim?->name,
+                'penyelia' => $p->engagement?->spt?->penyelia?->name,
+                // Tombol "Buat" (di sebelah Detail): Ketua Tim SPT membuka form isi Audit Program
+                'fill_url' => $p->canFill($user) ? route('audit-programs.edit', $p) : null,
+                // Tindakan yang ditunggu dari user login pada baris ini
+                'action' => match (true) {
+                    $p->canStart($user) && $p->isKetuaTimFor($user) => 'Siap dimulai oleh Anda',
+                    $p->status === 'Completed' && $p->canPenyeliaReview($user) => 'Menunggu review Anda',
+                    $p->status === 'Penyelia Reviewed' && $p->canFinalReview($user) && $p->isPenanggungjawab($user) => 'Menunggu persetujuan Anda',
+                    $p->status === 'Reviewed' && ! $p->isSigned() && $p->canUploadSigned($user) && $p->isKetuaTimFor($user) => 'Unggah AP bertanda tangan',
+                    default => null,
+                },
                 'engagement_id' => (string) $p->audit_engagement_id,
                 'engagement' => $p->engagement?->engagement_code,
+                // Judul Audit = Perihal / Judul Audit pada SPT (bukan Sasaran Pemeriksaan); Sasaran tampil sebagai keterangan
+                'title' => $p->engagement?->spt?->perihal ?: ($p->engagement?->title ?: $p->area),
                 'area' => $p->area,
-                'scope' => $p->scope,
+                'scope' => $p->plainText('scope'),
                 'auditor' => $p->auditor_names,
                 'status' => $p->status,
                 // Label & gaya badge: Completed (di tengah alur) tampil sebagai Submitted; Completed = AP bertanda tangan diunggah
@@ -143,7 +176,7 @@ class AuditProgramController extends Controller
     /** Ubah prosedur (Ketua Tim SPT engagement atau Administrator) memakai form yang sama dengan penambahan prosedur. */
     public function edit(Request $request, AuditProcedure $auditProgram): View
     {
-        abort_unless($auditProgram->canEdit($request->user()), 403);
+        abort_unless($auditProgram->canEdit($request->user()), 403, 'Audit Program sudah disetujui (Approved) Penanggung Jawab sehingga tidak dapat diubah lagi oleh Ketua Tim.');
         $auditProgram->load('auditors');
         $engagements = $this->formEngagements();
 
@@ -158,14 +191,14 @@ class AuditProgramController extends Controller
 
     public function update(Request $request, AuditProcedure $auditProgram): RedirectResponse
     {
-        abort_unless($auditProgram->canEdit($request->user()), 403);
+        abort_unless($auditProgram->canEdit($request->user()), 403, 'Audit Program sudah disetujui (Approved) Penanggung Jawab sehingga tidak dapat diubah lagi oleh Ketua Tim.');
         // Engagement tetap: ID Prosedur & KKP mengikuti engagement asal
         $request->merge(['audit_engagement_id' => $auditProgram->audit_engagement_id]);
         [$validated, $auditorIds] = $this->validated($request);
 
         $auditProgram->update($validated);
         $auditProgram->auditors()->sync($auditorIds);
-        // Posisi highlight komentar reviu mengikuti teks terbaru
+        // Posisi highlight komentar tinjauan mengikuti teks terbaru
         $auditProgram->comments()->whereNotNull('section')->get()
             ->each(fn ($comment) => $comment->reanchor((string) $auditProgram->sectionText($comment->section)));
         $this->attachFiles($auditProgram, $request->file('files', []), $request->user()->id);
@@ -199,7 +232,7 @@ class AuditProgramController extends Controller
     /** Engagement pilihan form beserta SPT, tim, dan prosedur yang sudah ada. */
     private function formEngagements(): Collection
     {
-        return AuditEngagement::with([
+        return AuditEngagement::openTo(request()->user())->with([
             'department', 'lead', 'procedures',
             'spt.penanggungjawab', 'spt.penyelia', 'spt.ketuaTim', 'spt.anggotaTim',
         ])->orderByDesc('start_date')->get();
@@ -230,18 +263,38 @@ class AuditProgramController extends Controller
     }
 
     /**
+     * Auditor pelaksana Audit Program = tim pelaksana pada SPT engagement (Ketua Tim lebih dulu, lalu Anggota Tim).
+     * Pemilihan anggota tim dilakukan di menu SPT. Tanpa SPT: Lead Auditor engagement.
+     *
+     * @return array<int, int>
+     */
+    public static function sptAuditorIds(AuditEngagement $engagement): array
+    {
+        $spt = $engagement->spt;
+        $ids = $spt ? collect([$spt->ketuaTim?->id])->merge($spt->anggotaTim->pluck('id')) : collect();
+        if ($ids->filter()->isEmpty()) {
+            $ids = collect([$engagement->lead_auditor_id]);
+        }
+
+        return $ids->filter()->map(fn ($id) => (int) $id)->unique()->values()->all();
+    }
+
+    /**
      * Validasi tambah & ubah prosedur.
      *
      * @return array{0: array<string, mixed>, 1: array<int, int>, 2: AuditEngagement}
      */
     private function validated(Request $request): array
     {
+        // Isian editor rich text: HTML dibersihkan dulu (isi kosong "<p></p>" menjadi null sehingga "wajib" tetap berlaku)
+        static::cleanRichInput($request);
+
         $validated = $request->validate([
             'audit_engagement_id' => ['required', 'exists:audit_engagements,id'],
             'area' => ['required', 'string', 'max:255'],
-            'objective' => ['required', 'string', 'max:2000'],
-            'scope' => ['nullable', 'string', 'max:5000'],
-            'risk_identification' => ['nullable', 'string', 'max:5000'],
+            'objective' => ['required', 'string', 'max:50000'],
+            'scope' => ['nullable', 'string', 'max:50000'],
+            'risk_identification' => ['nullable', 'string', 'max:50000'],
             'steps' => ['nullable', 'string', 'max:5000'],
             'preliminary_steps' => ['nullable', 'string', 'max:5000'],
             'audit_period' => ['nullable', 'string', 'max:255'],
@@ -250,6 +303,7 @@ class AuditProgramController extends Controller
             'execution_end' => ['nullable', 'date', 'after_or_equal:execution_start'],
             // Pelaksana (checklist) / Waktu / Keterangan per baris & per butir; dirapikan oleh normalizeRows()
             'program_rows' => ['nullable', 'array:'.implode(',', array_keys(AuditProcedure::PROGRAM_ROWS))],
+            'program_rows.*.items.*.text' => ['nullable', 'string', 'max:30000'],
             'files' => ['nullable', 'array', 'max:10'],
             'files.*' => ['file', 'max:20480', 'mimes:'.implode(',', AuditDocument::FILE_TYPES)],
             'result' => ['nullable', 'string', 'max:20000'],
@@ -258,38 +312,31 @@ class AuditProgramController extends Controller
             'methods.*' => ['required', Rule::in(array_keys(AuditProcedure::METHODS))],
             'sample_type' => ['nullable', Rule::in(array_keys(AuditProcedure::SAMPLE_TYPES))],
             'sample_size' => ['nullable', 'integer', 'min:1', 'max:1000000'],
-            'auditor_ids' => ['required', 'array', 'min:1'],
-            'auditor_ids.*' => ['integer', 'exists:users,id'],
         ], [
             'audit_engagement_id.required' => 'Engagement wajib dipilih.',
             'area.required' => 'Judul audit wajib diisi.',
             'execution_end.after_or_equal' => 'Tanggal selesai pelaksanaan tidak boleh sebelum tanggal mulai.',
             'objective.required' => 'Tujuan pemeriksaan wajib diisi.',
-            'auditor_ids.required' => 'Pilih minimal satu auditor pelaksana.',
+            'program_rows.*.items.*.text.max' => 'Teks satu butir langkah kerja terlalu panjang.',
             'files.*.mimes' => 'File pendukung harus berformat '.strtoupper(implode(', ', AuditDocument::FILE_TYPES)).'.',
             'files.*.max' => 'Ukuran file pendukung maksimal 20 MB.',
         ]);
 
-        // Auditor pelaksana harus anggota tim SPT engagement (Penyelia, Ketua Tim, Anggota Tim)
+        // Auditor pelaksana tidak dipilih di Audit Program: mengikuti tim pada SPT (Ketua Tim + Anggota Tim)
         $engagement = AuditEngagement::with(['lead', 'spt.penyelia', 'spt.ketuaTim', 'spt.anggotaTim'])->find($validated['audit_engagement_id']);
-        $auditorIds = array_values(array_unique(array_map('intval', $validated['auditor_ids'])));
-        foreach ($auditorIds as $auditorId) {
-            if (! $engagement->isTeamMember($auditorId)) {
-                throw ValidationException::withMessages(['auditor_ids' => 'Auditor pelaksana harus berasal dari tim SPT engagement (Penyelia, Ketua Tim, atau Anggota Tim).']);
-            }
-        }
-        unset($validated['auditor_ids'], $validated['files']);
+        $auditorIds = static::sptAuditorIds($engagement);
+        unset($validated['files']);
         if (array_key_exists('program_rows', $validated)) {
             $validated['program_rows'] = static::normalizeRows((array) $validated['program_rows']);
             // Kolom teks lama mengikuti butir (dipakai modul lain & data lama)
             foreach (AuditProcedure::STEP_ROWS as $row => $column) {
                 $items = $validated['program_rows'][$row]['items'] ?? [];
                 if ($items !== []) {
-                    $validated[$column] = collect($items)->map(fn ($item, $i) => ($i + 1).'. '.$item['text'])->implode("\n");
+                    $validated[$column] = collect($items)->map(fn ($item, $i) => ($i + 1).'. '.RichText::plain($item['text']))->implode("\n");
                 }
             }
         }
-        $validated['auditor_id'] = $auditorIds[0];   // auditor utama
+        $validated['auditor_id'] = $auditorIds[0] ?? $request->user()->id;   // auditor utama (Ketua Tim SPT)
 
         if (empty($validated['methods'])) {
             unset($validated['methods']);
@@ -310,7 +357,7 @@ class AuditProgramController extends Controller
     public function uploadDocuments(Request $request, AuditProcedure $auditProgram): RedirectResponse
     {
         $user = $request->user();
-        abort_unless($auditProgram->canEdit($user), 403);
+        abort_unless($auditProgram->canUploadDocuments($user), 403);
 
         $request->validate([
             'files' => ['required', 'array', 'min:1', 'max:10'],
@@ -361,7 +408,10 @@ class AuditProgramController extends Controller
             'procedure' => $auditProgram,
             'canReview' => $auditProgram->canReview($user),
             'canEdit' => $auditProgram->canEdit($user),
-            // Reviu ala Google Docs (komponen yang sama dengan review draft SPT & KKP)
+            // Ketua Tim setelah Approved Penanggung Jawab: tombol Edit tampil terkunci
+            'editLocked' => $auditProgram->isEditLockedFor($user),
+            'canUploadDocuments' => $auditProgram->canUploadDocuments($user),
+            // Tinjauan ala Google Docs (komponen yang sama dengan review draft SPT & KKP)
             'review' => [
                 'canComment' => $auditProgram->canComment($user),
                 'canEdit' => false, // perbaikan isi lewat form Edit Audit Program
@@ -434,6 +484,66 @@ class AuditProgramController extends Controller
      * Rapikan isian tabel DA-004AP: pelaksana (checklist) menjadi daftar, teks dipangkas,
      * butir langkah kerja kosong dibuang, baris V selalu tujuh butir.
      */
+    /** HTML editor dibersihkan (daftar putih RichText) + format huruf bawaan tempelan mengikuti template; null bila kosong. */
+    public static function cleanRich(mixed $value, ?int $plainMax = null): ?string
+    {
+        $value = RichText::templateFont(RichText::clean(is_scalar($value) ? (string) $value : null));
+        if ($value !== null && $plainMax !== null && ! RichText::isHtml($value)) {
+            $value = mb_substr(trim($value), 0, $plainMax);
+        }
+
+        return $value;
+    }
+
+    private static function cleanRichInput(Request $request): void
+    {
+        foreach (AuditProcedure::RICH_FIELDS as $field) {
+            if ($request->has($field)) {
+                $request->merge([$field => static::cleanRich($request->input($field))]);
+            }
+        }
+    }
+
+    /**
+     * Pratinjau dokumen DA-004AP dari isian form yang belum disimpan (kertas di samping form tambah / ubah Audit Program).
+     * Tidak menyimpan apa pun; memakai partial dokumen yang sama dengan halaman Audit Program (termasuk Perubahan Format Surat).
+     */
+    public function preview(Request $request)
+    {
+        $user = $request->user();
+        $procedure = $request->filled('procedure') ? AuditProcedure::findOrFail((int) $request->input('procedure')) : null;
+        $engagementId = $procedure?->audit_engagement_id ?? (int) $request->input('audit_engagement_id');
+        $engagement = AuditEngagement::with(['department', 'lead', 'spt.penanggungjawab', 'spt.penyelia', 'spt.ketuaTim', 'spt.anggotaTim'])->find($engagementId);
+        if (! $engagement) {
+            return response('<div class="ap-preview-empty"><i class="fa-regular fa-file-lines"></i> Pilih engagement untuk melihat pratinjau dokumen.</div>');
+        }
+        abort_unless($procedure ? $procedure->canEdit($user) : AuditProcedure::canCreateFor($engagement, $user), 403);
+        static::cleanRichInput($request);
+
+        $draft = $procedure ? clone $procedure : new AuditProcedure(['status' => 'Not Started']);
+        $draft->setRelation('engagement', $engagement);
+        if (! $procedure) {
+            $year = $engagement->start_date?->year ?? now()->year;
+            $number = AuditProcedure::nextNumber($year);
+            $draft->procedure_code = sprintf('APR-%d-%03d', $year, $number);
+            $draft->working_paper_code = sprintf('KKP-%d-%03d', $year, $number);
+            $draft->setRelation('creator', $user);
+        }
+        $date = fn ($value) => is_string($value) && strtotime($value) !== false ? $value : null;
+        $draft->forceFill([
+            'area' => mb_substr((string) $request->input('area'), 0, 255),
+            'audit_period' => mb_substr((string) $request->input('audit_period'), 0, 255),
+            'execution_start' => $date($request->input('execution_start')),
+            'execution_end' => $date($request->input('execution_end')),
+            'objective' => $request->input('objective'),
+            'scope' => $request->input('scope'),
+            'risk_identification' => $request->input('risk_identification'),
+            'program_rows' => static::normalizeRows((array) $request->input('program_rows', [])),
+        ]);
+
+        return response()->view('audit-program.partials.document', ['procedure' => $draft]);
+    }
+
     public static function normalizeRows(array $input): array
     {
         $text = fn ($value, int $max) => ($value = trim((string) (is_scalar($value) ? $value : ''))) === '' ? null : mb_substr($value, 0, $max);
@@ -447,11 +557,16 @@ class AuditProgramController extends Controller
         foreach (array_keys(AuditProcedure::PROGRAM_ROWS) as $key) {
             $data = (array) ($input[$key] ?? []);
             $rows[$key] = $meta($data);
+            if (in_array($key, AuditProcedure::ROWS_WITHOUT_EXECUTOR, true)) {
+                $rows[$key]['pelaksana'] = []; // I & II: tanpa Pelaksana & Waktu
+                $rows[$key]['waktu'] = null;
+            }
             $items = array_values(array_filter((array) ($data['items'] ?? []), 'is_array'));
 
             if (isset(AuditProcedure::STEP_ROWS[$key])) {
+                // Teks butir dari editor rich text: HTML bersih (tidak dipotong agar tag tidak rusak); teks polos maks. 3000
                 $rows[$key]['items'] = collect($items)
-                    ->map(fn (array $item) => ['text' => (string) $text($item['text'] ?? null, 3000)] + $meta($item))
+                    ->map(fn (array $item) => ['text' => (string) static::cleanRich($item['text'] ?? null, 3000)] + $meta($item))
                     ->filter(fn (array $item) => $item['text'] !== '')
                     ->take(AuditProcedure::MAX_STEP_ITEMS)->values()->all();
             } elseif ($key === 'penyelesaian' && $items !== []) {
@@ -506,14 +621,16 @@ class AuditProgramController extends Controller
 
         $returning = $to === 'In Progress' && $from !== 'Not Started';
         match (true) {
-            $to === 'Penyelia Reviewed' => abort_unless($procedure->canPenyeliaReview($user), 403, 'Pemeriksaan (reviu) Audit Program pada tahap ini merupakan kewenangan Penyelia.'),
+            $to === 'Penyelia Reviewed' => abort_unless($procedure->canPenyeliaReview($user), 403, 'Pemeriksaan (tinjauan) Audit Program pada tahap ini merupakan kewenangan Penyelia.'),
             $to === 'Reviewed' => abort_unless($procedure->canFinalReview($user), 403, 'Persetujuan akhir Audit Program merupakan kewenangan Penanggungjawab.'),
             $returning => abort_unless($procedure->canReturn($user), 403, 'Hanya Penyelia atau Penanggungjawab yang dapat mengembalikan Audit Program untuk perbaikan.'),
-            // Mulai / menyelesaikan: auditor pelaksana, lead auditor, penyelia, penanggungjawab, atau Admin
-            default => abort_unless($procedure->isAssigned($user) || $procedure->canReview($user), 403, 'Hanya auditor pelaksana, lead auditor, penyelia, atau Admin yang dapat mengubah status prosedur ini.'),
+            // Mulai pengerjaan: hanya Ketua Tim SPT engagement-nya (atau Administrator)
+            $from === 'Not Started' => abort_unless($procedure->canStart($user), 403, 'Pengerjaan Audit Program hanya dapat dimulai oleh Ketua Tim pada SPT engagement-nya.'),
+            // Selesaikan & ajukan (submit ke Penyelia): hanya Ketua Tim SPT (atau Administrator)
+            default => abort_unless($procedure->canProgress($user), 403, 'Audit Program diajukan untuk ditinjau oleh Ketua Tim SPT. Penyelia memeriksa setelah diajukan, lalu Penanggungjawab menyetujui.'),
         };
         if ($returning && trim((string) ($validated['review_note'] ?? '')) === '') {
-            throw ValidationException::withMessages(['review_note' => 'Jelaskan perbaikan yang diperlukan pada catatan reviu.']);
+            throw ValidationException::withMessages(['review_note' => 'Jelaskan perbaikan yang diperlukan pada catatan tinjauan.']);
         }
 
         $changes = ['status' => $to];
@@ -546,13 +663,13 @@ class AuditProgramController extends Controller
         $procedure->update($changes);
 
         // Setiap perubahan tahap diberitahukan kepada Penanggungjawab, Penyelia, dan Ketua Tim SPT;
-        // hasil reviu juga kepada auditor pelaksana. Pelaku aksi sendiri tidak dikirimi (AuditActivity::sendTo).
+        // hasil tinjauan juga kepada auditor pelaksana. Pelaku aksi sendiri tidak dikirimi (AuditActivity::sendTo).
         $engagement = $procedure->engagement;
         $supervisors = $this->supervisors($procedure);
         [$title, $recipients, $important] = match (true) {
-            $to === 'Completed' => ["Prosedur {$procedure->procedure_code} selesai — menunggu reviu Penyelia", $supervisors, true],
-            $to === 'Penyelia Reviewed' => ["Prosedur {$procedure->procedure_code} direview Penyelia — menunggu persetujuan Penanggungjawab", $supervisors, true],
-            $to === 'Reviewed' => ["Prosedur {$procedure->procedure_code} disetujui Penanggungjawab", $supervisors->merge($procedure->auditors), false],
+            $to === 'Completed' => ["Prosedur {$procedure->procedure_code} selesai — menunggu ditinjau Penyelia", $supervisors, true],
+            $to === 'Penyelia Reviewed' => ["Prosedur {$procedure->procedure_code} Approved Penyelia — menunggu persetujuan Penanggung Jawab", $supervisors, true],
+            $to === 'Reviewed' => ["Prosedur {$procedure->procedure_code} Approved Penanggung Jawab", $supervisors->merge($procedure->auditors), false],
             $from === 'Not Started' => ["Prosedur {$procedure->procedure_code} mulai dikerjakan", $supervisors, false],
             default => ["Prosedur {$procedure->procedure_code} dikembalikan untuk perbaikan", $supervisors->merge($procedure->auditors), false],
         };

@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\RestrictedToSpt;
+use App\Models\Concerns\SyncsEngagementStage;
 use App\Support\RichText;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -13,11 +15,36 @@ use Illuminate\Support\Collection;
  */
 class WorkingPaper extends Model
 {
+    use RestrictedToSpt;
+    use SyncsEngagementStage;
+
     public const STATUSES = [
         'In Progress' => 'Sedang disusun',
-        'In Review' => 'Menunggu reviu',
-        'Reviewed' => 'Telah direviu',
+        'In Review' => 'Menunggu ditinjau',
+        'Reviewed' => 'Telah ditinjau',
     ];
+
+    /** Tahapan stepper pada halaman detail KKP (label => keterangan). */
+    public const STEPS = [
+        'In Progress' => 'Sedang disusun',
+        'Already Submitted' => 'Diajukan untuk ditinjau',
+        'In Review' => 'Menunggu ditinjau Ketua Tim',
+        'Reviewed by Ketua Tim' => 'Telah ditinjau',
+    ];
+
+    /**
+     * Posisi tahap aktif pada STEPS. Tahap sebelum indeks ini dicentang:
+     * In Progress → 0; diajukan (In Review) → In Progress & Already Submitted tercentang;
+     * Reviewed → semua tahap tercentang.
+     */
+    public function stepIndex(): int
+    {
+        return match ($this->status) {
+            'In Review' => 2,
+            'Reviewed' => count(self::STEPS),
+            default => 0,
+        };
+    }
 
     /**
      * Bagian HASIL ANALISIS (urutan sesuai template). "Pengolahan DATA" sudah dihapus dari KKP
@@ -69,12 +96,13 @@ class WorkingPaper extends Model
         return collect($sources)->map(function (callable $value) use ($procedures) {
             $entries = $procedures
                 ->map(fn (AuditProcedure $p) => ['code' => $p->procedure_code, 'text' => trim(str_replace("\r\n", "\n", (string) $value($p)))])
-                ->filter(fn (array $entry) => $entry['text'] !== '');
+                ->filter(fn (array $entry) => RichText::plain($entry['text']) !== '');
 
+            // Satu prosedur: isian (rich text) Audit Program apa adanya; beberapa prosedur: teks polos berawalan ID Prosedur
             return match (true) {
                 $entries->isEmpty() => null,
                 $procedures->count() === 1 => $entries->first()['text'],
-                default => $entries->map(fn (array $entry) => "{$entry['code']} — {$entry['text']}")->implode("\n"),
+                default => $entries->map(fn (array $entry) => "{$entry['code']} — ".RichText::plain($entry['text']))->implode("\n"),
             };
         })->all();
     }
@@ -138,10 +166,10 @@ class WorkingPaper extends Model
         return $first ? strtoupper($first->extension) : null;
     }
 
-    /** Isian rich text siap tampil; mention lampiran mengikuti nama file terkini. */
+    /** Isian rich text siap tampil; mention lampiran mengikuti nama file terkini; ukuran huruf mengikuti template. */
     public function rich(?string $value): string
     {
-        return RichText::render($value, fn (string $ref) => $this->attachments->firstWhere('id', (int) $ref)?->viewerData());
+        return RichText::render(RichText::templateFont($value), fn (string $ref) => $this->attachments->firstWhere('id', (int) $ref)?->viewerData());
     }
 
     public function getExecutionLabelAttribute(): ?string
@@ -163,16 +191,25 @@ class WorkingPaper extends Model
         return filled($this->kondisi) && filled($this->kriteria) && filled($this->rekomendasi);
     }
 
-    /** Peran tim pemeriksaan yang boleh mengisi dan mengubah KKP (membuat KKP baru: hanya Anggota Tim, lihat canCreateFor). */
+    /** Peran tim pemeriksaan yang boleh mengisi dan mengubah KKP (membuat KKP baru: Anggota Tim & Ketua Tim, lihat canCreateFor). */
     public const CREATOR_ROLES = ['Ketua Tim', 'Penyelia', 'Anggota Tim'];
 
     /**
-     * KKP baru hanya dibuat oleh Anggota Tim pada SPT engagement (Penyelia / Ketua Tim / Penanggungjawab tidak),
-     * dan hanya setelah Audit Program engagement disetujui (seluruh prosedurnya Reviewed).
+     * KKP baru dibuat oleh Anggota Tim atau Ketua Tim pada SPT engagement (Penyelia / Penanggungjawab tidak),
+     * hanya setelah Audit Program engagement Completed (seluruh prosedur disetujui Penanggung Jawab dan AP
+     * bertanda tangan diunggah), dan hanya satu KKP per engagement — Judul KKP berikutnya ditambahkan pada KKP itu.
      */
     public static function canCreateFor(AuditEngagement $engagement, User $user): bool
     {
-        return $engagement->hasAnggotaTim($user) && $engagement->auditProgramApproved();
+        return static::isCreatorFor($engagement, $user)
+            && $engagement->auditProgramCompleted()
+            && ! $engagement->workingPapers()->exists();
+    }
+
+    /** Peran yang boleh membuat KKP pada engagement: Anggota Tim atau Ketua Tim SPT-nya. */
+    public static function isCreatorFor(AuditEngagement $engagement, User $user): bool
+    {
+        return $engagement->hasAnggotaTim($user) || (int) $user->id === static::teamLeaderId($engagement);
     }
 
     /** Ketua Tim kegiatan pemeriksaan: Ketua Tim SPT engagement, atau Lead Auditor bila SPT belum menetapkannya. */
@@ -208,7 +245,18 @@ class WorkingPaper extends Model
             && ((int) $user->id === (int) $this->ketua_tim_id || ($this->engagement && static::teamRoleOf($this->engagement, $user) !== null));
     }
 
-    /** Isian KKP (halaman 1) yang dapat diberi komentar reviu, kunci = "paper.{kolom}". */
+    /**
+     * Penyelia hanya melihat KKP: form dapat dibuka, tetapi tidak dapat menyimpan / menambah Judul KKP.
+     * Yang mengisi KKP hanya Anggota Tim dan Ketua Tim; Administrator tidak dibatasi.
+     */
+    public function isViewOnlyFor(User $user): bool
+    {
+        return ! $user->isAdministrator()
+            && (int) $user->id !== (int) $this->ketua_tim_id
+            && $this->engagement && static::teamRoleOf($this->engagement, $user) === 'Penyelia';
+    }
+
+    /** Isian KKP (halaman 1) yang dapat diberi komentar tinjauan, kunci = "paper.{kolom}". */
     public const COMMENTABLE_FIELDS = [
         'periode_pemeriksaan' => 'Periode Pemeriksaan',
         'sasaran_pemeriksaan' => 'Sasaran Pemeriksaan',
@@ -267,7 +315,7 @@ class WorkingPaper extends Model
     }
 
     /**
-     * Komentar reviu: Ketua Tim dan tim pemeriksaan (untuk membalas / mengonfirmasi perbaikan)
+     * Komentar tinjauan: Ketua Tim dan tim pemeriksaan (untuk membalas / mengonfirmasi perbaikan)
      * selama KKP belum Reviewed.
      */
     public function canComment(User $user): bool
@@ -308,7 +356,47 @@ class WorkingPaper extends Model
             ->mapWithKeys(fn ($field) => [$field => $first->{$field}])->all())->save();
     }
 
-    /** Reviu & finalisasi hanya oleh Ketua Tim KKP — termasuk bila Ketua Tim sendiri yang menyusunnya. */
+    /**
+     * Status KKP diturunkan dari status tiap Judul KKP (disetujui per temuan):
+     * seluruhnya disetujui → Reviewed; seluruhnya sudah diajukan / disetujui → In Review; selainnya In Progress.
+     */
+    public function refreshStatus(?User $reviewer = null): void
+    {
+        $statuses = $this->sections()->pluck('review_status');
+        $status = match (true) {
+            $statuses->isNotEmpty() && $statuses->every(fn ($s) => $s === 'approved') => 'Reviewed',
+            $statuses->isNotEmpty() && $statuses->every(fn ($s) => in_array($s, ['submitted', 'approved'], true)) => 'In Review',
+            default => 'In Progress',
+        };
+        if ($status === $this->status) {
+            return;
+        }
+
+        $this->forceFill(match ($status) {
+            'Reviewed' => ['status' => 'Reviewed', 'reviewed_by' => $reviewer?->id ?? $this->reviewed_by ?? $this->ketua_tim_id, 'reviewed_at' => now()],
+            'In Review' => ['status' => 'In Review', 'submitted_at' => $this->submitted_at ?? now(), 'reviewed_at' => null],
+            default => ['status' => 'In Progress', 'reviewed_at' => null],
+        })->save();
+    }
+
+    /**
+     * Isian HASIL ANALISIS yang boleh diedit langsung di mode review ("Edit di Review"): hanya Ketua Tim KKP, untuk
+     * Judul KKP yang belum disetujui (yang sudah disetujui terkunci agar isinya tetap sama dengan DTS-nya).
+     *
+     * @return array<int, string> kunci "s{section_id}.{field}"
+     */
+    public function inlineEditKeys(User $user): array
+    {
+        if ($this->status === 'Reviewed' || ! $this->canReview($user)) {
+            return [];
+        }
+
+        return $this->sections->reject(fn (WorkingPaperSection $section) => $section->isApproved())
+            ->flatMap(fn (WorkingPaperSection $section) => array_map(fn ($field) => "s{$section->id}.{$field}", array_keys(self::ANALYSIS_SECTIONS)))
+            ->values()->all();
+    }
+
+    /** Tinjauan & finalisasi hanya oleh Ketua Tim KKP — termasuk bila Ketua Tim sendiri yang menyusunnya. */
     public function canReview(User $user): bool
     {
         $leader = $this->ketua_tim_id ?? ($this->engagement ? static::teamLeaderId($this->engagement) : null);
@@ -353,7 +441,7 @@ class WorkingPaper extends Model
         return $this->hasMany(WorkingPaperAttachment::class)->orderBy('id');
     }
 
-    /** Thread komentar reviu (komentar utama beserta balasannya). */
+    /** Thread komentar tinjauan (komentar utama beserta balasannya). */
     public function comments(): HasMany
     {
         return $this->hasMany(WorkingPaperComment::class)->whereNull('parent_id');
@@ -372,5 +460,11 @@ class WorkingPaper extends Model
     public function finding(): BelongsTo
     {
         return $this->belongsTo(Finding::class);
+    }
+
+    /** Engagement yang tahapnya disinkronkan saat KKP disimpan (seluruh KKP Reviewed → tahap DTS). */
+    public function stageEngagements(): Collection
+    {
+        return collect([$this->engagement()->first()])->filter();
     }
 }

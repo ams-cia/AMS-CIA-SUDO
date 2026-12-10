@@ -64,14 +64,19 @@ class RecommendationTest extends TestCase
 
     public function test_codes_risk_and_overdue_status_are_derived(): void
     {
-        $finding = $this->finding(['severity' => 'CRITICAL']);
+        $finding = $this->finding(['severity' => 'HIGH']);
         $first = $this->recommendation($finding);
         $late = $this->recommendation($finding, ['target_date' => '2026-09-01', 'status' => 'In Progress']);
         $closedLate = $this->recommendation($finding, ['target_date' => '2026-09-01', 'status' => 'Closed']);
 
-        $this->assertSame('REC-2026-001', $first->rec_code);
-        $this->assertSame('REC-2026-002', $late->rec_code);
-        $this->assertSame('Critical', $first->risk_level);
+        // Satu audit (temuan) = satu nomor REC-YYYY-NNN; rekomendasinya -01, -02, ...
+        $this->assertSame('REC-2026-001-01', $first->rec_code);
+        $this->assertSame('REC-2026-001-02', $late->rec_code);
+        $this->assertSame('REC-2026-001-03', $closedLate->rec_code);
+        $other = $this->recommendation($this->finding(['nomor_dts' => 'DTS/2026/002', 'title' => 'Temuan lain']));
+        $this->assertSame('REC-2026-002-01', $other->rec_code);
+        $this->assertSame('REC-2026-001', Recommendation::groupCode($late->rec_code));
+        $this->assertSame('High', $first->risk_level);
         $this->assertSame('Open', $first->display_status);
         $this->assertSame('Overdue', $late->display_status);
         $this->assertSame('Closed', $closedLate->display_status);
@@ -98,6 +103,35 @@ class RecommendationTest extends TestCase
         $this->assertSame('DTS/2026/001', $rows[0]['finding_code']);
         $this->assertSame('Finance', $rows[0]['department']);
         $this->assertSame('High', $rows[0]['risk']);
+
+        // Tampilan: kartu ringkasan, filter Group Divisi, kode divisi & sisa hari target
+        $response->assertSee('data-rec-stats', false)->assertSee('Semua Group Divisi')->assertSee('Follow Up (MTL)');
+        $this->assertSame(['Finance'], $response->viewData('divisions')->pluck('name')->all());
+        $this->assertNull($rows[0]['days_left']); // Closed: tidak menghitung sisa hari
+        $this->assertLessThan(0, $rows[1]['days_left']); // Overdue: lewat target
+    }
+
+    public function test_audit_page_lists_every_sub_recommendation(): void
+    {
+        $finding = $this->finding();
+        $first = $this->recommendation($finding, ['recommendation' => '1. Perbaiki kontrol pembayaran.']);
+        $this->recommendation($finding, ['recommendation' => '1. (usulan tambahan) Lakukan rekonsiliasi harian.']);
+        $other = $this->recommendation($this->finding(['nomor_dts' => 'DTS/2026/002', 'title' => 'Temuan audit lain']));
+
+        // Halaman utama: tombol "Lihat Rekomendasi" menuju detail seluruh rekomendasi audit
+        $groups = $this->actingAs($this->auditor)->get(route('recommendations.index'))->assertOk()->viewData('groups');
+        $this->assertSame(['REC-2026-001', 'REC-2026-002'], $groups->pluck('code')->sort()->values()->all());
+        $this->assertContains(route('recommendations.audit', 'REC-2026-001'), $groups->pluck('url')->all());
+
+        $this->actingAs($this->auditor)->get(route('recommendations.audit', 'REC-2026-001'))->assertOk()
+            ->assertSeeInOrder(['REKOMENDASI AUDIT · REC-2026-001', 'REC-2026-001-01', 'Perbaiki kontrol pembayaran.', 'REC-2026-001-02', 'Lakukan rekonsiliasi harian.', 'Usulan tambahan'])
+            ->assertSee(route('recommendations.show', $first))
+            ->assertDontSee('Temuan audit lain');
+        $this->actingAs($this->auditor)->get(route('recommendations.audit', 'REC-2026-009'))->assertNotFound();
+
+        // Detail satu sub rekomendasi tetap hanya rekomendasi itu, dengan tautan ke seluruh rekomendasi auditnya
+        $this->actingAs($this->auditor)->get(route('recommendations.show', $other))->assertOk()
+            ->assertSee(route('recommendations.audit', 'REC-2026-002'))->assertDontSee('Perbaiki kontrol pembayaran.');
     }
 
     public function test_store_validates_and_creates_recommendation(): void

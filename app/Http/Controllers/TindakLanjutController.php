@@ -10,9 +10,18 @@ class TindakLanjutController extends Controller
 {
     public function index()
     {
-        $findings = Finding::with(['spt', 'department', 'assignedTo'])->whereNotNull('rekomendasi')->latest()->get();
+        $findings = Finding::with(['spt', 'department', 'assignedTo', 'recommendations'])->whereNotNull('rekomendasi')->latest()->get();
 
-        return view('tindak-lanjut.index', compact('findings'));
+        // Status pemantauan (Open / In Progress / Overdue / Closed) mengikuti Finding::follow_up_status
+        $counts = $findings->countBy(fn (Finding $finding) => $finding->follow_up_status);
+
+        return view('tindak-lanjut.index', [
+            'findings' => $findings,
+            // Tautan "Lihat DTS" hanya bagi nama di SPT temuan
+            'openable' => Finding::visibleTo(request()->user())->pluck('id')->all(),
+            'counts' => collect(Finding::FOLLOW_UP_STATUSES)->mapWithKeys(fn ($status) => [$status => (int) ($counts[$status] ?? 0)]),
+            'divisions' => $findings->pluck('department')->filter()->unique('id')->sortBy('name')->values(),
+        ]);
     }
 
     public function updateStatus(Request $request, Finding $finding)

@@ -12,6 +12,7 @@ use App\Models\WorkingPaperComment;
 use App\Models\WorkingPaperSection;
 use App\Notifications\AuditActivity;
 use App\Support\KkpDtsSync;
+use App\Support\Portal;
 use App\Support\RichText;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
@@ -121,7 +122,9 @@ class WorkingPaperController extends Controller
         $user = $request->user();
         $engagements = $this->creatableEngagements($user);
         abort_if($engagements->isEmpty(), 403, match (true) {
-            $this->waitingEngagements($user)->isNotEmpty() => 'KKP dapat dibuat setelah Audit Program engagement Completed (disetujui Penanggung Jawab dan AP bertanda tangan sudah diunggah).',
+            $this->waitingEngagements($user)->isNotEmpty() => Portal::isRiksus()
+                ? 'KKP Audit Khusus dapat dibuat setelah SPT disetujui Penanggungjawab.'
+                : 'KKP dapat dibuat setelah Audit Program engagement Completed (disetujui Penanggung Jawab dan AP bertanda tangan sudah diunggah).',
             $this->lockedEngagements($user)->isNotEmpty() => 'KKP untuk engagement Anda sudah dibuat. Tambahkan Judul KKP baru melalui Isi / Edit KKP tersebut.',
             default => 'KKP hanya dapat dibuat oleh Anggota Tim atau Ketua Tim pada SPT engagement.',
         });
@@ -150,8 +153,10 @@ class WorkingPaperController extends Controller
 
         // Hanya Anggota Tim / Ketua Tim SPT, setelah Audit Program Completed, satu KKP per engagement
         abort_unless(WorkingPaper::isCreatorFor($engagement, $user), 403, 'KKP hanya dapat dibuat oleh Anggota Tim atau Ketua Tim pada SPT engagement.');
-        if (! $engagement->auditProgramCompleted()) {
-            throw ValidationException::withMessages(['audit_engagement_id' => 'KKP dapat dibuat setelah Audit Program engagement Completed (disetujui Penanggung Jawab dan AP bertanda tangan sudah diunggah).']);
+        if (! $engagement->readyForKkp()) {
+            throw ValidationException::withMessages(['audit_engagement_id' => $engagement->isRiksus()
+                ? 'KKP Audit Khusus dapat dibuat setelah SPT disetujui Penanggungjawab.'
+                : 'KKP dapat dibuat setelah Audit Program engagement Completed (disetujui Penanggung Jawab dan AP bertanda tangan sudah diunggah).']);
         }
         if ($existing = $engagement->workingPapers()->value('wp_code')) {
             throw ValidationException::withMessages(['audit_engagement_id' => "KKP untuk engagement {$engagement->engagement_code} sudah dibuat ({$existing}). Tambahkan Judul KKP baru melalui Isi / Edit KKP tersebut."]);
@@ -164,7 +169,10 @@ class WorkingPaperController extends Controller
         $this->ensureTeamPreparers($engagement, $validated['sections']);
         $procedure = isset($validated['audit_procedure_id']) ? AuditProcedure::find($validated['audit_procedure_id']) : null;
         // Sasaran, Tujuan, Ruang Lingkup, Identifikasi Resiko, dan Teknik disalin dari Audit Program
-        $validated = WorkingPaper::programFields($procedure ? [$procedure] : $engagement->procedures) + $validated;
+        // (Audit Khusus tanpa Audit Program: diisi langsung di form)
+        if (! $engagement->isRiksus()) {
+            $validated = WorkingPaper::programFields($procedure ? [$procedure] : $engagement->procedures) + $validated;
+        }
 
         $paper = DB::transaction(function () use ($request, $validated, $engagement, $procedure, $user, $role, $leaderId) {
             $paper = new WorkingPaper(collect($validated)->except(self::NON_COLUMNS)->all() + ['title' => $validated['sections'][0]['title']]);
@@ -326,7 +334,9 @@ class WorkingPaperController extends Controller
         $this->ensureTeamPreparers($workingPaper->engagement, $validated['sections'], $locked);
         // Isian dari Audit Program diperbarui mengikuti isi Audit Program terkini; yang belum ada di
         // Audit Program tidak mengosongkan isi KKP yang sudah tersimpan (KKP lama yang diisi manual)
-        $validated = array_filter(WorkingPaper::programFields($workingPaper->sourceProcedures()), fn ($value) => $value !== null) + $validated;
+        if (! $workingPaper->isRiksus()) {
+            $validated = array_filter(WorkingPaper::programFields($workingPaper->sourceProcedures()), fn ($value) => $value !== null) + $validated;
+        }
 
         $removed = [];
         DB::transaction(function () use ($request, &$validated, &$removed, $workingPaper) {
@@ -422,8 +432,14 @@ class WorkingPaperController extends Controller
                     'review_status' => 'approved', 'submitted_at' => $section->submitted_at ?? now(),
                     'reviewed_by' => $user->id, 'reviewed_at' => now(), 'review_note' => $note,
                 ]);
+                // Audit Khusus (tanpa DTS): temuan langsung siap dituangkan ke Laporan Audit
+                KkpDtsSync::approveForRiksus($section->finding, $user);
                 $this->notify($paper, "{$label} disetujui Ketua Tim", $preparer);
-                $message = "{$label} disetujui.".($section->finding ? " Temuan {$section->finding->nomor_dts} dapat dilanjutkan pada DTS." : '');
+                $message = "{$label} disetujui.".match (true) {
+                    ! $section->finding => '',
+                    $paper->isRiksus() => " Temuan {$section->finding->nomor_dts} siap dituangkan ke Laporan Audit.",
+                    default => " Temuan {$section->finding->nomor_dts} dapat dilanjutkan pada DTS.",
+                };
                 break;
 
             default: // return
@@ -437,6 +453,9 @@ class WorkingPaperController extends Controller
                     throw ValidationException::withMessages(['review_note' => $section->isApproved()
                         ? 'Jelaskan alasan Judul KKP dibuka kembali.'
                         : 'Jelaskan perbaikan yang diperlukan pada catatan, atau beri komentar pada Judul KKP ini di dokumen KKP.']);
+                }
+                if ($paper->isRiksus()) {
+                    KkpDtsSync::reopenForRiksus($section->finding, $user);
                 }
                 if ($section->finding && $section->finding->dts_stage !== 'Draft DTS') {
                     throw ValidationException::withMessages(['review' => "Temuan {$section->finding->nomor_dts} sudah pada tahap {$section->finding->dts_stage}. Kembalikan DTS ke Draft DTS terlebih dahulu."]);
@@ -489,6 +508,8 @@ class WorkingPaperController extends Controller
             // Identitas pemeriksaan (halaman 1 DA-005KKP); Sasaran, Tujuan, Ruang Lingkup, Identifikasi Resiko,
             // dan Teknik tidak diisi di form — diambil dari Audit Program (WorkingPaper::programFields)
             'periode_pemeriksaan' => ['nullable', 'string', 'max:255'],
+            // Audit Khusus (Riksus): Sasaran s.d. Teknik diisi langsung (tanpa Audit Program)
+            ...(Portal::isRiksus() ? array_fill_keys(array_keys(WorkingPaper::PROGRAM_FIELDS), ['nullable', 'string', 'max:20000']) : []),
             // Nomor KKP & Tanggal
             'area' => ['required', 'string', 'max:255'],
             'prepared_date' => ['required', 'date'],
@@ -755,7 +776,7 @@ class WorkingPaperController extends Controller
         return static::engagementsQuery()->with('workingPapers:id,audit_engagement_id,wp_code')->get()
             ->filter(fn (AuditEngagement $e) => $e->workingPapers->isNotEmpty()
                 && WorkingPaper::isCreatorFor($e, $user)
-                && $e->auditProgramCompleted())
+                && $e->readyForKkp())
             ->map(fn (AuditEngagement $e) => ['engagement' => $e, 'wp_code' => $e->workingPapers->sortBy('wp_code')->pluck('wp_code')->implode(', ')])
             ->values();
     }
@@ -772,7 +793,7 @@ class WorkingPaperController extends Controller
         return static::engagementsQuery()->get()
             ->filter(fn (AuditEngagement $e) => $e->spt !== null
                 && in_array((int) $user->id, array_map('intval', array_filter([$e->spt->ketua_tim_id, $e->spt->penyelia_id, $e->spt->penanggungjawab_id])), true)
-                && $e->auditProgramCompleted()
+                && $e->readyForKkp()
                 && $e->workingPapers()->doesntExist())
             ->map(function (AuditEngagement $e) {
                 $completedAt = $e->procedures->pluck('signed_uploaded_at')->filter()->max();
@@ -791,7 +812,7 @@ class WorkingPaperController extends Controller
     private function waitingEngagements(User $user): Collection
     {
         return static::engagementsQuery()->get()
-            ->filter(fn (AuditEngagement $e) => WorkingPaper::isCreatorFor($e, $user) && ! $e->auditProgramCompleted())
+            ->filter(fn (AuditEngagement $e) => WorkingPaper::isCreatorFor($e, $user) && ! $e->readyForKkp())
             ->values();
     }
 

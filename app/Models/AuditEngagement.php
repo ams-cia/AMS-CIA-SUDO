@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToPortal;
 use App\Notifications\AuditActivity;
 use App\Support\AuditAccess;
 use Illuminate\Database\Eloquent\Builder;
@@ -12,6 +13,8 @@ use Illuminate\Support\Collection;
 
 class AuditEngagement extends Model
 {
+    use BelongsToPortal;
+
     /**
      * Alur engagement dari kiri ke kanan (urutan = urutan lifecycle):
      * 1 SPT → 2 Audit Program → 3 KKP → 4 DTS → 5 LHA → 6 Executive Summary → 7 Monitoring Tindak Lanjut.
@@ -23,7 +26,7 @@ class AuditEngagement extends Model
         'KKP' => ['label' => 'Kertas Kerja Pemeriksaan', 'code' => 'KKP', 'short' => 'KKP', 'description' => 'Penyusunan Kertas Kerja Pemeriksaan dan peninjauan oleh Ketua Tim.', 'module' => 'Kertas Kerja Pemeriksaan'],
         'DTS' => ['label' => 'Daftar Temuan Sementara', 'code' => 'DTS', 'short' => 'DTS', 'description' => 'Penyusunan Daftar Temuan Sementara dan tanggapan Group Divisi.', 'module' => 'Daftar Temuan Sementara'],
         'LHA' => ['label' => 'Laporan Hasil Audit', 'code' => 'LHA', 'short' => 'LHA', 'description' => 'Penerbitan Laporan Hasil Audit.', 'module' => 'Laporan Audit'],
-        'Executive Summary' => ['label' => 'Executive Summary', 'code' => 'EXSUM', 'short' => 'EXSUM', 'description' => 'Ringkasan eksekutif hasil audit untuk manajemen.', 'module' => '-'],
+        'Executive Summary' => ['label' => 'Executive Summary', 'code' => 'EXSUM', 'short' => 'EXSUM', 'description' => 'Ringkasan eksekutif hasil audit PKPT untuk Direktur Utama (rating temuan & lesson learned).', 'module' => 'Laporan Audit'],
         'Monitoring Tindak Lanjut' => ['label' => 'Monitoring Tindak Lanjut', 'code' => 'MTL', 'short' => 'MTL', 'description' => 'Monitoring tindak lanjut rekomendasi oleh Group Divisi.', 'module' => 'Follow Up'],
     ];
 
@@ -84,8 +87,9 @@ class AuditEngagement extends Model
      * 3 KKP            — Audit Program Completed (approved Penanggung Jawab & AP bertanda tangan diunggah);
      * 4 DTS            — seluruh KKP engagement Reviewed;
      * 5 LHA            — seluruh temuan DTS sampai tahap Persetujuan, atau LHP sudah mulai disusun;
-     * 7 MTL            — LHP disetujui (Executive Summary belum memiliki modul, dianggap selesai bersama LHP);
-     * Closed           — LHP disetujui dan tidak ada rekomendasi yang masih terbuka.
+     * 6 EXSUM          — LHP PKPT disetujui, EXSUM belum Final (hanya PKPT; Desk Audit / Special Audit melewati tahap ini);
+     * 7 MTL            — LHP disetujui (PKPT: dan EXSUM sudah Final);
+     * Closed           — tahap 7 tercapai dan tidak ada rekomendasi yang masih terbuka.
      */
     public function automaticStage(): string
     {
@@ -97,10 +101,13 @@ class AuditEngagement extends Model
         $lhpApproved = $lhps->contains(fn (Lhp $lhp) => $lhp->isApproved());
         $openRecommendations = $lhpApproved && Recommendation::where('status', '!=', 'Closed')
             ->whereHas('finding', fn ($query) => $this->scopeStageFindings($query))->exists();
+        // EXSUM hanya untuk PKPT: Laporan selesai bila EXSUM sudah Final; jenis audit lain melewati tahap EXSUM
+        $reportDone = $lhpApproved && (! Exsum::appliesToSpt($spt) || Exsum::where('spt_id', $spt->id)->where('status', 'FINAL')->exists());
 
         return match (true) {
-            $lhpApproved && ! $openRecommendations => self::CLOSED,
-            $lhpApproved => 'Monitoring Tindak Lanjut',
+            $reportDone && ! $openRecommendations => self::CLOSED,
+            $reportDone => 'Monitoring Tindak Lanjut',
+            $lhpApproved => 'Executive Summary',
             $lhps->isNotEmpty() || ($findings->isNotEmpty() && $findings->every(fn ($stage) => in_array($stage, ['Persetujuan', 'Ditolak'], true)) && $findings->contains('Persetujuan')) => 'LHA',
             $papers->isNotEmpty() && $papers->every(fn ($status) => $status === 'Reviewed') => 'DTS',
             $procedures->isNotEmpty() && $procedures->every(fn (AuditProcedure $procedure) => $procedure->isSigned()) => 'KKP',
@@ -181,6 +188,15 @@ class AuditEngagement extends Model
         return $this->procedures->isNotEmpty() && $this->procedures->every(fn (AuditProcedure $procedure) => $procedure->isSigned());
     }
 
+    /**
+     * KKP sudah dapat dibuat: Audit Reguler setelah Audit Program Completed; Audit Khusus (Riksus, tanpa
+     * Audit Program) setelah SPT-nya disetujui.
+     */
+    public function readyForKkp(): bool
+    {
+        return $this->isRiksus() ? $this->spt?->status === 'APPROVED' : $this->auditProgramCompleted();
+    }
+
     /** Engagement yang dokumen auditnya boleh dilihat user: namanya ada di SPT-nya, atau Super Admin. */
     public function scopeOpenTo(Builder $query, User $user): Builder
     {
@@ -196,7 +212,8 @@ class AuditEngagement extends Model
     public static function nextCode(int $year): string
     {
         $prefix = "AE-{$year}-";
-        $last = static::where('engagement_code', 'like', $prefix.'%')->pluck('engagement_code')
+        // Urutan nomor bersama seluruh portal (Reguler & Audit Khusus): kode unik di tabel
+        $last = static::withoutGlobalScope(self::PORTAL_SCOPE)->where('engagement_code', 'like', $prefix.'%')->pluck('engagement_code')
             ->map(fn ($code) => (int) substr($code, strlen($prefix)))
             ->max() ?? 0;
 

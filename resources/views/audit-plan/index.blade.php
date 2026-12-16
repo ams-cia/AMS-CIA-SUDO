@@ -12,7 +12,7 @@
         $labelClass = 'block text-[11px] font-bold text-gray-600 mb-1';
     @endphp
 
-    <div x-data="auditPlanPanel(@js([
+    <div class="ams-aa3d" x-data="auditPlanPanel(@js([
             'showUrl' => route('audit-plans.show', '__ID__'),
             'openId' => $openDetailId,
             'editMode' => $openInEditMode,
@@ -54,49 +54,100 @@
                 </div>
             @endif
 
-            <!-- Ringkasan: klik kartu untuk menyaring status (filter tahun / Group Divisi / pencarian tetap) -->
-            <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4 mb-6" data-plan-stats>
+            <!-- Ringkasan: klik kartu untuk menyaring status (filter tahun / Group Divisi / pencarian tetap).
+                 Angka menghitung naik saat halaman dibuka; garis bawah = porsi dari total Annual Audit. -->
+            @php
+                $statusTone = ['All' => 'aa-tone-brand', 'Planned' => 'aa-tone-slate', 'In Progress' => 'aa-tone-blue', 'Completed' => 'aa-tone-green'];
+                $ringLength = 2 * M_PI * 30;
+            @endphp
+            <div class="grid grid-cols-2 lg:grid-cols-4 2xl:grid-cols-5 gap-4 mb-6" data-plan-stats>
                 @foreach ([
-                    ['All', 'Total Annual Audit', $totalPlans, 'text-citilinkDarkGreen', 'border-t-citilinkDarkGreen', 'fa-calendar-check'],
-                    ['Planned', 'Planned', $plannedCount, 'text-gray-700', 'border-t-gray-400', 'fa-clipboard-list'],
-                    ['In Progress', 'In Progress', $inProgressCount, 'text-blue-600', 'border-t-blue-500', 'fa-person-running'],
-                    ['Completed', 'Completed', $completedCount, 'text-emerald-600', 'border-t-emerald-500', 'fa-circle-check'],
-                ] as [$key, $label, $value, $color, $border, $icon])
+                    ['All', 'Total Annual Audit', $totalPlans, 'fa-calendar-check'],
+                    ['Planned', 'Planned', $plannedCount, 'fa-clipboard-list'],
+                    ['In Progress', 'In Progress', $inProgressCount, 'fa-person-running'],
+                    ['Completed', 'Completed', $completedCount, 'fa-circle-check'],
+                ] as $index => [$key, $label, $value, $icon])
+                    @php $share = $totalPlans ? (int) round($value / $totalPlans * 100) : 0; @endphp
                     <a href="{{ route('audit-plans.index', $filterQuery + ($key === 'All' ? [] : ['status' => $key])) }}"
-                        class="block bg-white rounded-xl shadow-sm border border-gray-100 border-t-4 {{ $border }} p-4 hover:shadow-md transition {{ $selectedStatus === $key ? 'ring-2 ring-citilinkGreen' : '' }}">
-                        <p class="text-3xl font-black {{ $color }}">{{ $value }}</p>
-                        <p class="mt-1 text-[11px] font-bold uppercase tracking-wider text-gray-500"><i class="fa-solid {{ $icon }} mr-1"></i> {{ $label }}</p>
+                        class="aa-card aa-kpi {{ $statusTone[$key] }} {{ $selectedStatus === $key ? 'is-active' : '' }}" style="animation-delay: {{ $index * 60 }}ms">
+                        <div class="flex items-start justify-between gap-3">
+                            <p class="aa-kpi-value" data-countup="{{ $value }}">{{ $value }}</p>
+                            <span class="aa-icon aa-icon-sm"><i class="fa-solid {{ $icon }}"></i></span>
+                        </div>
+                        <p class="mt-2 aa-kpi-label">{{ $label }}</p>
+                        <div class="mt-2.5 flex items-center gap-2">
+                            <div class="aa-kpi-track flex-1"><div class="aa-kpi-fill" style="width: {{ $key === 'All' ? ($totalPlans ? 100 : 0) : $share }}%"></div></div>
+                            <span class="text-[10px] font-bold text-gray-400 tabular-nums">{{ $key === 'All' ? ($year ? 'FY '.$year : 'Semua') : $share.'%' }}</span>
+                        </div>
                     </a>
                 @endforeach
-                <div class="col-span-2 md:col-span-1 bg-gradient-to-br from-citilinkDarkGreen to-emerald-700 rounded-xl shadow-sm p-4 text-white" data-plan-progress>
-                    <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-100">Rata-rata Progress</p>
-                    <p class="mt-1 text-3xl font-black">{{ $avgProgress }}%</p>
-                    <div class="mt-2 h-1.5 rounded-full bg-white/20 overflow-hidden">
-                        <div class="h-full rounded-full bg-citilinkGreen" style="width: {{ $avgProgress }}%"></div>
+                <div class="aa-card aa-hero col-span-2 lg:col-span-4 2xl:col-span-1 flex items-center gap-4" style="animation-delay: 240ms" data-plan-progress>
+                    <div class="aa-ring" x-data="{ shown: 0 }" x-init="requestAnimationFrame(() => shown = {{ (int) $avgProgress }})">
+                        <svg width="76" height="76" viewBox="0 0 76 76" class="-rotate-90" aria-hidden="true">
+                            <circle cx="38" cy="38" r="30" fill="none" stroke-width="8" class="aa-ring-track" />
+                            <circle cx="38" cy="38" r="30" fill="none" stroke-width="8" class="aa-ring-bar"
+                                stroke-dasharray="{{ $ringLength }}" stroke-dashoffset="{{ $ringLength }}"
+                                :stroke-dashoffset="{{ $ringLength }} * (1 - shown / 100)" />
+                        </svg>
+                        <span class="aa-ring-label"><span data-countup="{{ (int) $avgProgress }}">{{ $avgProgress }}</span><small>%</small></span>
                     </div>
-                    <p class="mt-1.5 text-[10px] text-emerald-100">{{ $year ? 'Tahun '.$year : 'Semua tahun' }} · {{ $completedCount }} dari {{ $totalPlans }} Completed</p>
+                    <div class="min-w-0">
+                        <p class="text-[10.5px] font-extrabold uppercase tracking-widest text-white/80">Rata-rata Progress</p>
+                        <p class="mt-1 text-[11px] font-semibold text-white/90 leading-snug">{{ $year ? 'Tahun '.$year : 'Semua tahun' }}</p>
+                        <p class="mt-0.5 text-[10px] text-white/70">{{ $completedCount }} dari {{ $totalPlans }} Completed</p>
+                    </div>
+                    {{-- Saat kartu ini selebar baris (layar menengah): sebaran status mengisi ruang kanan --}}
+                    <div class="hidden lg:block 2xl:hidden flex-1 min-w-0 pl-6 ml-2 border-l border-white/15" data-plan-status-spread>
+                        <p class="text-[10.5px] font-extrabold uppercase tracking-widest text-white/80 mb-2">Sebaran Status</p>
+                        <div class="flex h-3 rounded-full overflow-hidden bg-white/15 shadow-inner">
+                            @foreach ([['Planned', $plannedCount, 'bg-slate-300'], ['In Progress', $inProgressCount, 'bg-sky-300'], ['Completed', $completedCount, 'bg-lime-300']] as [$label, $count, $color])
+                                @if ($count)
+                                    <div class="{{ $color }} border-r-2 border-white/30 last:border-r-0" style="width: {{ $totalPlans ? $count / $totalPlans * 100 : 0 }}%" title="{{ $label }}: {{ $count }}"></div>
+                                @endif
+                            @endforeach
+                        </div>
+                        <div class="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[11px] text-white/90">
+                            @foreach ([['Planned', $plannedCount, 'bg-slate-300'], ['In Progress', $inProgressCount, 'bg-sky-300'], ['Completed', $completedCount, 'bg-lime-300']] as [$label, $count, $color])
+                                <span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-full {{ $color }}"></span>{{ $label }} <strong class="tabular-nums">{{ $count }}</strong></span>
+                            @endforeach
+                        </div>
+                    </div>
                 </div>
             </div>
 
-            <!-- Search, Filter Group Divisi, Status Tabs -->
-            <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-6 space-y-4">
-                <h3 class="font-bold text-gray-700 text-sm"><i class="fa-solid fa-filter mr-2 text-citilinkDarkGreen"></i> Cari &amp; Saring Annual Audit</h3>
-                <form action="{{ route('audit-plans.index') }}" method="GET" class="flex flex-col sm:flex-row sm:items-center gap-3" role="search">
+            <!-- Search, Filter Group Divisi, Status Tabs: grid selebar kartu (tanpa ruang kosong di kanan) -->
+            @php $tabCounts = ['All' => $totalPlans, 'Planned' => $plannedCount, 'In Progress' => $inProgressCount, 'Completed' => $completedCount]; @endphp
+            <div class="aa-card p-4 mb-6 space-y-3.5" style="animation-delay: 300ms">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h3 class="font-bold text-gray-700 text-sm flex items-center gap-2.5">
+                        <span class="aa-icon aa-icon-sm aa-tone-brand"><i class="fa-solid fa-filter"></i></span> Cari &amp; Saring Annual Audit
+                    </h3>
+                    <span class="px-2.5 py-1 rounded-full bg-gray-50 border border-gray-200 text-[11px] font-semibold text-gray-600" data-plan-result-count>
+                        <i class="fa-solid fa-list-ol mr-1 text-citilinkDarkGreen"></i>
+                        @if ($auditPlans->total())
+                            Menampilkan {{ $auditPlans->firstItem() }}–{{ $auditPlans->lastItem() }} dari {{ $auditPlans->total() }} Annual Audit
+                        @else
+                            0 Annual Audit
+                        @endif
+                    </span>
+                </div>
+
+                <form action="{{ route('audit-plans.index') }}" method="GET" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-12 gap-3" role="search">
                     @if ($selectedStatus !== 'All')
                         <input type="hidden" name="status" value="{{ $selectedStatus }}">
                     @endif
 
-                    <div class="relative flex-1 sm:max-w-md">
+                    <div class="relative sm:col-span-2 xl:col-span-4 2xl:col-span-5">
                         <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
                             <i class="fa-solid fa-magnifying-glass text-xs"></i>
                         </div>
                         <input type="search" name="search" value="{{ $search }}" placeholder="Search Annual Audit..." aria-label="Search Annual Audit"
                             title="Cari berdasarkan Audit ID, judul, Group Divisi, tipe, lead auditor, status, priority, atau area audit"
-                            class="w-full pl-9 pr-4 py-2 border border-gray-200 rounded-lg text-xs focus:ring-1 focus:ring-citilinkGreen focus:border-citilinkGreen">
+                            class="aa-input w-full h-10 pl-9 pr-4 border border-gray-200 rounded-lg text-xs focus:ring-1 focus:ring-citilinkGreen focus:border-citilinkGreen">
                     </div>
 
                     <select name="division" aria-label="Filter Group Divisi" onchange="this.form.submit()"
-                        class="sm:w-64 border border-gray-200 rounded-lg text-xs py-2 pl-3 pr-8 focus:ring-1 focus:ring-citilinkGreen focus:border-citilinkGreen">
+                        class="aa-input w-full h-10 xl:col-span-3 border border-gray-200 rounded-lg text-xs pl-3 pr-8 focus:ring-1 focus:ring-citilinkGreen focus:border-citilinkGreen">
                         <option value="">Semua Group Divisi</option>
                         @foreach ($divisions as $division)
                             <option value="{{ $division->id }}" @selected($divisionId === $division->id)>{{ $division->option_label }}</option>
@@ -105,44 +156,42 @@
 
                     {{-- Default Semua Tahun (tahun terbaru di atas, mulai halaman 1); pilih tahun untuk menyaring --}}
                     <select name="year" aria-label="Filter Tahun" onchange="this.form.submit()"
-                        class="sm:w-40 border border-gray-200 rounded-lg text-xs py-2 pl-3 pr-8 focus:ring-1 focus:ring-citilinkGreen focus:border-citilinkGreen">
+                        class="aa-input w-full h-10 xl:col-span-2 border border-gray-200 rounded-lg text-xs pl-3 pr-8 focus:ring-1 focus:ring-citilinkGreen focus:border-citilinkGreen">
                         <option value="{{ \App\Http\Controllers\AuditPlanController::ALL_YEARS }}" @selected($year === null)>Semua Tahun</option>
                         @foreach ($years as $option)
                             <option value="{{ $option }}" @selected($year === $option)>Tahun {{ $option }}</option>
                         @endforeach
                     </select>
 
-                    <button type="submit" class="px-4 py-2 bg-citilinkDarkGreen hover:bg-emerald-800 text-white text-xs font-bold rounded-lg transition">Search</button>
-                    <a href="{{ route('audit-plans.index') }}"
-                        class="px-4 py-2 text-xs font-bold rounded-lg border transition text-center {{ $hasFilter ? 'border-gray-300 text-gray-700 hover:bg-gray-100' : 'border-gray-200 text-gray-400' }}">Reset</a>
+                    <div class="flex gap-2 sm:col-span-2 xl:col-span-3 2xl:col-span-2">
+                        <button type="submit" class="aa-btn flex-1 h-10 px-4 text-xs font-bold inline-flex items-center justify-center"><i class="fa-solid fa-magnifying-glass mr-1.5"></i>Search</button>
+                        <a href="{{ route('audit-plans.index') }}" title="Hapus semua pencarian & filter"
+                            class="h-10 px-4 inline-flex items-center justify-center text-xs font-bold rounded-xl border transition {{ $hasFilter ? 'border-gray-300 text-gray-700 hover:bg-gray-100' : 'border-gray-200 text-gray-400' }}">Reset</a>
+                    </div>
                 </form>
 
-                <div class="flex flex-wrap items-center gap-1">
-                    @php $tabCounts = ['All' => $totalPlans, 'Planned' => $plannedCount, 'In Progress' => $inProgressCount, 'Completed' => $completedCount]; @endphp
+                <div class="aa-segment grid grid-cols-2 sm:grid-cols-4 w-full" role="tablist" aria-label="Saring status">
                     @foreach (['All', ...AuditPlan::STATUSES] as $st)
-                        <a href="{{ route('audit-plans.index', $filterQuery + ($st === 'All' ? [] : ['status' => $st])) }}"
-                            class="px-3 py-1.5 rounded-lg border text-[11px] font-bold transition {{ $selectedStatus === $st ? 'bg-citilinkDarkGreen text-white border-citilinkDarkGreen shadow-sm' : 'bg-white text-gray-600 border-gray-200 hover:border-citilinkGreen' }}">
-                            {{ $st === 'All' ? 'Semua' : $st }} <span class="ml-1 opacity-70">{{ $tabCounts[$st] ?? 0 }}</span>
+                        <a href="{{ route('audit-plans.index', $filterQuery + ($st === 'All' ? [] : ['status' => $st])) }}" role="tab" aria-selected="{{ $selectedStatus === $st ? 'true' : 'false' }}"
+                            class="aa-tab justify-center {{ $statusTone[$st] ?? 'aa-tone-slate' }} {{ $selectedStatus === $st ? 'is-active' : '' }}">
+                            {{ $st === 'All' ? 'Semua' : $st }} <span class="aa-tab-count">{{ $tabCounts[$st] ?? 0 }}</span>
                         </a>
                     @endforeach
-                    <span class="ml-auto text-[11px] text-gray-500">
-                        @if ($auditPlans->total())
-                            Menampilkan {{ $auditPlans->firstItem() }}–{{ $auditPlans->lastItem() }} dari {{ $auditPlans->total() }} Annual Audit
-                        @else
-                            0 Annual Audit
-                        @endif
-                    </span>
                 </div>
             </div>
 
             <!-- Main Annual Audit Data Table -->
-            <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
-                <div class="p-4 border-b border-gray-100 bg-gray-50 flex flex-wrap items-center justify-between gap-2">
-                    <h3 class="font-bold text-gray-700 text-sm"><i class="fa-solid fa-list-check mr-2 text-citilinkDarkGreen"></i> Daftar Program Kerja Pengawasan Tahunan</h3>
-                    <span class="text-xs text-gray-500">{{ $year ? 'Tahun '.$year : 'Semua tahun' }} · {{ $auditPlans->total() }} Annual Audit</span>
+            <div class="aa-card overflow-hidden" style="animation-delay: 360ms">
+                <div class="aa-table-head px-4 py-3.5 flex flex-wrap items-center justify-between gap-2">
+                    <h3 class="font-bold text-gray-800 text-sm flex items-center gap-2.5">
+                        <span class="aa-icon aa-icon-sm aa-tone-brand"><i class="fa-solid fa-list-check"></i></span> Daftar Program Kerja Pengawasan Tahunan
+                    </h3>
+                    <span class="px-2.5 py-1 rounded-full bg-white/80 border border-gray-200 text-[11px] font-semibold text-gray-600 shadow-sm">
+                        <i class="fa-regular fa-calendar mr-1 text-citilinkDarkGreen"></i>{{ $year ? 'Tahun '.$year : 'Semua tahun' }} · {{ $auditPlans->total() }} Annual Audit
+                    </span>
                 </div>
                 <div class="overflow-x-auto">
-                    <table class="w-full text-left border-collapse">
+                    <table class="aa-table w-full text-left border-collapse">
                         <thead>
                             <tr class="bg-gray-100/70 border-b border-gray-200 text-[11px] font-bold text-gray-600 uppercase tracking-wider">
                                 <th class="py-3 px-4">Audit ID</th>
@@ -156,7 +205,7 @@
                         </thead>
                         <tbody class="divide-y divide-gray-100 text-xs text-gray-700">
                             @forelse ($auditPlans as $plan)
-                                @include('audit-plan.partials.row', ['plan' => $plan])
+                                @include('audit-plan.partials.row', ['plan' => $plan, 'rowIndex' => $loop->index])
                             @empty
                                 <tr>
                                     <td colspan="7" class="text-center py-12 text-gray-500">

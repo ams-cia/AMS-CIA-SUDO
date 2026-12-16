@@ -13,6 +13,8 @@
         ];
         $badge = [
             'Extreme' => 'bg-red-100 text-red-700', 'High' => 'bg-orange-50 text-orange-700', 'Medium' => 'bg-amber-100 text-amber-800', 'Low' => 'bg-green-50 text-green-700',
+            // Rating temuan EXSUM
+            'Moderate' => 'bg-amber-100 text-amber-800',
             'Overdue' => 'bg-red-50 text-red-700', 'Closed' => 'bg-green-50 text-green-700', 'Open' => 'bg-blue-50 text-blue-700', 'In Progress' => 'bg-indigo-50 text-indigo-700',
         ];
     @endphp

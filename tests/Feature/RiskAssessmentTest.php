@@ -362,9 +362,11 @@ class RiskAssessmentTest extends TestCase
 
         $html = $this->actingAs($admin)->get(route('dashboard'))->getContent();
         $menu = ['Dashboard', 'Risk Assessment', 'Annual Audit', 'Surat Perintah Tugas', 'Audit Program', 'Kertas Kerja Pemeriksaan',
-            'Daftar Temuan Sementara', 'Laporan Audit', 'Audit Bank', 'Recommendations', 'Follow Up', 'Documents', 'Reports', 'Notifications', 'Kalender Kerja',
-            'Group Divisi', 'Direktorat', 'Audit Engagement'];
-        $positions = array_map(fn ($label) => strpos($html, "<span class=\"sb-label\">{$label}"), $menu);
+            'Daftar Temuan Sementara', 'Laporan Audit', 'Recommendations', 'Follow Up', 'BATL',
+            'Arsip &amp; Engagement', 'Audit Bank', 'Audit Engagement',
+            'Alat Kerja', 'Documents', 'Reports', 'Kalender Kerja', 'Notifications',
+            'Group Divisi', 'Direktorat'];
+        $positions = array_map(fn ($label) => strpos($html, "<span class=\"sb-label\">{$label}") ?: strpos($html, "tracking-wider\">{$label}<"), $menu);
         $sorted = $positions;
         sort($sorted);
         $this->assertNotContains(false, $positions);

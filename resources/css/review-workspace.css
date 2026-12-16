@@ -6,7 +6,7 @@
 .rvw-host { height: 100%; }
 .rvw {
     --rv-line: #e5e9ee; --rv-bg: #ffffff; --rv-soft: #f5f7f9; --rv-canvas: #eef1f4; --rv-text: #1f2937; --rv-muted: #6b7280; --rv-strong: #0f172a;
-    --rv-done: #16a34a; --rv-wait: #d97706; --rv-bad: #dc2626; --rv-info: #2563eb; --rv-idle: #94a3b8; --rv-accent: #005b4f;
+    --rv-done: #16a34a; --rv-wait: #d97706; --rv-bad: #dc2626; --rv-info: #2563eb; --rv-idle: #94a3b8; --rv-accent: rgb(var(--ams-brand-dark));
     position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--rv-bg); color: var(--rv-text); font-size: 12.5px; line-height: 1.5;
 }
 .rvw.is-full { position: fixed; inset: 0; z-index: 45; height: auto; }
@@ -18,8 +18,8 @@
 .rvw .is-idle { --tone: var(--rv-idle); }
 .rvw-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
 .rvw-icon { display: inline-flex; align-items: center; justify-content: center; width: 1.8rem; height: 1.8rem; flex-shrink: 0; border-radius: .45rem; color: #475569; font-size: 12px; transition: background .12s, color .12s; }
-.rvw-icon:hover:not(:disabled) { background: rgba(0, 91, 79, .09); color: var(--rv-accent); }
-.rvw-icon.is-active { background: rgba(0, 91, 79, .12); color: var(--rv-accent); }
+.rvw-icon:hover:not(:disabled) { background: rgb(var(--ams-brand-dark) / .09); color: var(--rv-accent); }
+.rvw-icon.is-active { background: rgb(var(--ams-brand-dark) / .12); color: var(--rv-accent); }
 .rvw-icon:disabled { opacity: .35; cursor: not-allowed; }
 .rvw :is(button, a, .rvw-canvas):focus-visible { outline: 2px solid var(--rv-info); outline-offset: -2px; }
 
@@ -120,7 +120,7 @@
 .rvw-zoomno { min-width: 2.6rem; text-align: center; }
 .rvw-search { position: absolute; top: calc(100% + .35rem); right: 0; display: flex; align-items: center; gap: .15rem; padding: .25rem .35rem; border: 1px solid #dde3e9; border-radius: .6rem; background: var(--rv-bg); box-shadow: 0 8px 20px -6px rgba(15, 23, 42, .3); }
 .rvw .rvw-search input { width: 11rem; padding: .25rem .5rem; font-size: 12px; border: 1px solid #d6dde4; border-radius: .45rem; background: var(--rv-bg); color: var(--rv-text); }
-.rvw .rvw-search input:focus { outline: none; border-color: #a2d659; box-shadow: 0 0 0 3px rgba(162, 214, 89, .25); }
+.rvw .rvw-search input:focus { outline: none; border-color: rgb(var(--ams-brand-accent)); box-shadow: 0 0 0 3px rgb(var(--ams-brand-accent) / .25); }
 .rvw-search span { min-width: 3rem; text-align: center; font-size: 11px; font-weight: 700; color: var(--rv-muted); white-space: nowrap; }
 .rvw-canvas { position: absolute; inset: 0; overflow: auto; padding: 3.2rem 1rem 2rem; outline: none; scrollbar-width: thin; }
 .rvw-canvas.is-pan, .rvw-canvas.is-pan * { cursor: grab; user-select: none; }
@@ -183,7 +183,7 @@
 .rvw-form { display: flex; flex-direction: column; gap: .5rem; margin-top: .8rem; }
 .rvw-form label { font-weight: 600; font-size: 12px; }
 .rvw .rvw-form :is(textarea, input[type="text"]) { width: 100%; padding: .45rem .6rem; font-size: 12px; border: 1px solid #d6dde4; border-radius: .5rem; background: var(--rv-bg); color: var(--rv-text); }
-.rvw .rvw-form :is(textarea, input[type="text"]):focus { outline: none; border-color: #a2d659; box-shadow: 0 0 0 3px rgba(162, 214, 89, .25); }
+.rvw .rvw-form :is(textarea, input[type="text"]):focus { outline: none; border-color: rgb(var(--ams-brand-accent)); box-shadow: 0 0 0 3px rgb(var(--ams-brand-accent) / .25); }
 .rvw-form-buttons { display: flex; flex-wrap: wrap; gap: .4rem; }
 .rvw-form-buttons > :is(button, a) { font-size: 11.5px; padding: .42rem .7rem; }
 .rvw-steps { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
@@ -193,7 +193,7 @@
 .rvw-steps li[data-step="done"]:not(:last-child)::before { background: var(--rv-done); }
 .rvw-step-dot { display: inline-flex; align-items: center; justify-content: center; width: 1.1rem; height: 1.1rem; margin-top: .05rem; flex-shrink: 0; border-radius: 9999px; border: 2px solid #cbd5e1; font-size: 8px; color: #ffffff; }
 .rvw-steps li[data-step="done"] .rvw-step-dot { background: var(--rv-done); border-color: var(--rv-done); }
-.rvw-steps li[data-step="current"] .rvw-step-dot { background: var(--rv-accent); border-color: var(--rv-accent); box-shadow: 0 0 0 3px rgba(0, 91, 79, .15); }
+.rvw-steps li[data-step="current"] .rvw-step-dot { background: var(--rv-accent); border-color: var(--rv-accent); box-shadow: 0 0 0 3px rgb(var(--ams-brand-dark) / .15); }
 .rvw-steps li[data-step="rejected"] .rvw-step-dot { background: var(--rv-bad); border-color: var(--rv-bad); }
 .rvw-steps b { display: block; font-weight: 600; line-height: 1.35; }
 .rvw-steps li:is([data-step="done"], [data-step="current"]) b { color: var(--rv-strong); }
@@ -223,7 +223,7 @@
 .spt-flow {
     --sf-done: #16a34a; --sf-now: #f59e0b; --sf-todo: #cbd5e1; --sf-bg: linear-gradient(100deg, #f2fbf6 0%, #ffffff 55%, #fffbeb 100%);
     display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(16rem, 1fr); align-items: center; gap: .6rem 1.6rem;
-    padding: .7rem 1.5rem .75rem; background: var(--sf-bg); border-bottom: 1px solid var(--rv-line); box-shadow: inset 0 -1px 0 rgba(0, 91, 79, .05);
+    padding: .7rem 1.5rem .75rem; background: var(--sf-bg); border-bottom: 1px solid var(--rv-line); box-shadow: inset 0 -1px 0 rgb(var(--ams-brand-dark) / .05);
 }
 .spt-flow.is-finished { --sf-bg: linear-gradient(100deg, #ecfdf3 0%, #f7fff9 60%, #ecfdf3 100%); }
 .spt-flow-steps { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; }
@@ -289,7 +289,7 @@
 @media (max-width: 1023px) {
     .rvw-switch { display: flex; gap: .25rem; padding: .35rem .6rem; border-bottom: 1px solid var(--rv-line); }
     .rvw-switch button { flex: 1; padding: .4rem; border-radius: .5rem; font-size: 12px; font-weight: 700; color: var(--rv-muted); }
-    .rvw-switch button.is-active { background: rgba(0, 91, 79, .1); color: var(--rv-accent); }
+    .rvw-switch button.is-active { background: rgb(var(--ams-brand-dark) / .1); color: var(--rv-accent); }
     .rvw .rvw-left, .rvw .rvw-right { display: none; width: 100%; border: 0; }
     .rvw[data-view="left"] .rvw-left, .rvw[data-view="right"] .rvw-right { display: flex; }
     .rvw:not([data-view="doc"]) .rvw-center { display: none; }

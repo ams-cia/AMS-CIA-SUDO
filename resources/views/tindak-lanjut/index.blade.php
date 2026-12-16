@@ -39,39 +39,39 @@
         </div>
     @endif
 
-    <div x-data="mtlMonitor()" class="space-y-6">
-        {{-- Ringkasan: klik kartu untuk menyaring tabel --}}
-        <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4" data-mtl-stats>
-            <button type="button" @click="status = 'All'"
-                class="text-left bg-white rounded-xl shadow-sm border border-gray-100 border-t-4 border-t-citilinkDarkGreen p-4 hover:shadow-md transition"
-                :class="status === 'All' && 'ring-2 ring-citilinkGreen'">
-                <p class="text-3xl font-black text-citilinkDarkGreen">{{ $total }}</p>
-                <p class="mt-1 text-[11px] font-bold uppercase tracking-wider text-gray-500"><i class="fa-solid fa-list-check mr-1"></i> Total Rekomendasi</p>
-            </button>
+    <div x-data="mtlMonitor()" class="ams-aa3d ams-list3d space-y-6">
+        {{-- Ringkasan 3D: klik kartu untuk menyaring tabel (komponen x-list3d.*) --}}
+        @php
+            $mtlTone = ['Open' => 'aa-tone-sky', 'In Progress' => 'aa-tone-amber', 'Overdue' => 'aa-tone-red', 'Closed' => 'aa-tone-green'];
+            $mtlHint = ['Open' => 'belum ditindaklanjuti', 'In Progress' => 'sedang ditindaklanjuti', 'Overdue' => 'melewati target', 'Closed' => 'terverifikasi selesai'];
+            $mtlShare = fn ($value) => $total ? (int) round($value / $total * 100) : 0;
+        @endphp
+        <div class="grid grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-4" data-mtl-stats>
+            <x-list3d.kpi tone="aa-tone-brand" label="Total Rekomendasi" :value="$total" icon="fa-list-check" hint="dipantau tindak lanjutnya" :bar="$total ? 100 : 0" bar-label="Semua"
+                x-on:click="status = 'All'" active="status === 'All'" />
             @foreach ($statusMeta as $key => $meta)
-                <button type="button" @click="status = @js($key)" data-mtl-stat="{{ $key }}"
-                    class="text-left bg-white rounded-xl shadow-sm border border-gray-100 border-t-4 {{ $meta['top'] }} p-4 hover:shadow-md transition"
-                    :class="status === @js($key) && 'ring-2 ring-citilinkGreen'">
-                    <p class="text-3xl font-black {{ $meta['text'] }}">{{ $counts[$key] }}</p>
-                    <p class="mt-1 text-[11px] font-bold uppercase tracking-wider text-gray-500"><i class="fa-solid {{ $meta['icon'] }} mr-1"></i> {{ $meta['label'] }}</p>
-                </button>
+                <x-list3d.kpi :tone="$mtlTone[$key]" :label="$meta['label']" :value="$counts[$key]" :icon="$meta['icon']" :hint="$mtlHint[$key]" :delay="$loop->iteration * 60"
+                    :bar="$mtlShare($counts[$key])" data-mtl-stat="{{ $key }}" x-on:click="status = '{{ $key }}'" active="status === '{{ $key }}'" />
             @endforeach
-            <div class="col-span-2 md:col-span-1 bg-gradient-to-br from-citilinkDarkGreen to-emerald-700 rounded-xl shadow-sm p-4 text-white" data-mtl-rate>
-                <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-100">Tingkat Penyelesaian</p>
-                <p class="mt-1 text-3xl font-black">{{ $rate }}%</p>
-                <div class="mt-2 h-1.5 rounded-full bg-white/20 overflow-hidden">
-                    <div class="h-full rounded-full bg-citilinkGreen" style="width: {{ $rate }}%"></div>
+            <x-list3d.hero data-mtl-rate title="Tingkat Penyelesaian" icon="fa-flag-checkered" :percent="$rate" span="col-span-2 lg:col-span-1">
+                <p class="text-sm font-black text-white leading-none">{{ $rate }}% selesai</p>
+                <div class="h-1.5 rounded-full bg-white/20 overflow-hidden flex">
+                    @foreach (['Closed' => 'bg-emerald-300', 'In Progress' => 'bg-amber-300', 'Open' => 'bg-sky-300', 'Overdue' => 'bg-red-400'] as $key => $seg)
+                        @if ($total && $counts[$key])
+                            <div class="h-full {{ $seg }}" style="width: {{ $counts[$key] / $total * 100 }}%" title="{{ $key }}: {{ $counts[$key] }}"></div>
+                        @endif
+                    @endforeach
                 </div>
-                <p class="mt-1.5 text-[10px] text-emerald-100">{{ $counts['Closed'] }} dari {{ $total }} rekomendasi Closed</p>
-            </div>
+                <p class="text-white/70">{{ $counts['Closed'] }} dari {{ $total }} rekomendasi Closed</p>
+            </x-list3d.hero>
         </div>
 
-        <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+        <div class="aa-card overflow-hidden" style="animation-delay: 300ms">
             {{-- Pencarian, filter Group Divisi & tab status --}}
-            <div class="p-4 border-b border-gray-100 bg-gray-50 space-y-3">
+            <div class="aa-table-head p-4 space-y-3.5">
                 <div class="flex flex-wrap items-center justify-between gap-3">
-                    <h3 class="font-bold text-gray-700 text-sm"><i class="fa-solid fa-square-check mr-2 text-citilinkDarkGreen"></i> Matriks Pemantauan Tindak Lanjut Rekomendasi</h3>
-                    <span class="text-xs text-gray-500">Menampilkan <strong class="text-gray-700" x-text="matches.length">{{ $total }}</strong> dari {{ $total }} rekomendasi</span>
+                    <h3 class="font-bold text-gray-800 text-sm flex items-center gap-2.5"><span class="aa-icon aa-icon-sm aa-tone-brand"><i class="fa-solid fa-square-check"></i></span> Matriks Pemantauan Tindak Lanjut Rekomendasi</h3>
+                    <span class="px-2.5 py-1 rounded-full bg-white/80 border border-gray-200 text-[11px] font-semibold text-gray-600 shadow-sm"><i class="fa-solid fa-list-ol mr-1 text-citilinkDarkGreen"></i>Menampilkan <strong class="text-gray-700" x-text="matches.length">{{ $total }}</strong> dari {{ $total }} rekomendasi</span>
                 </div>
                 <div class="flex flex-col lg:flex-row gap-3">
                     <div class="relative flex-1">
@@ -85,12 +85,13 @@
                             <option value="{{ $division->id }}">{{ $division->name }}</option>
                         @endforeach
                     </select>
-                    <button type="button" @click="search = ''; division = ''; status = 'All'" x-show="search || division || status !== 'All'" x-cloak
-                        class="px-4 py-2 bg-white border border-gray-200 hover:border-red-300 hover:text-red-600 text-gray-600 text-xs font-bold rounded-lg transition">
+                    <button type="button" @click="search = ''; division = ''; status = 'All'" :disabled="!(search || division || status !== 'All')" title="Hapus pencarian & filter"
+                        class="lg:w-32 min-h-[2.5rem] inline-flex items-center justify-center px-4 bg-white border rounded-xl text-xs font-bold transition"
+                        :class="search || division || status !== 'All' ? 'border-gray-300 text-gray-700 hover:border-red-300 hover:text-red-600' : 'border-gray-200 text-gray-400 cursor-default'">
                         <i class="fa-solid fa-xmark mr-1"></i> Reset
                     </button>
                 </div>
-                <div class="flex flex-wrap gap-1.5" role="tablist" aria-label="Filter status">
+                <div class="aa-tabs-fill flex flex-wrap gap-1.5" role="tablist" aria-label="Filter status">
                     @foreach (['All' => 'Semua'] + array_combine(array_keys($statusMeta), array_keys($statusMeta)) as $key => $label)
                         <button type="button" @click="status = @js($key)" role="tab" :aria-selected="status === @js($key)"
                             class="px-3 py-1.5 rounded-lg text-[11px] font-bold border transition"
@@ -103,7 +104,7 @@
             </div>
 
             <div class="overflow-x-auto">
-                <table class="w-full text-left border-collapse">
+                <table class="aa-table w-full text-left border-collapse">
                     <thead>
                         <tr class="bg-gray-100/70 border-b border-gray-200 text-[11px] font-bold text-gray-600 uppercase tracking-wider">
                             <th class="py-3 px-4">No. DTS</th>
@@ -167,7 +168,7 @@
                                     @endif
                                 </td>
                                 <td class="py-3 px-4 align-top">
-                                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-bold whitespace-nowrap {{ $meta['badge'] }}" data-mtl-status>
+                                    <span class="aa-pill inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-bold whitespace-nowrap {{ $meta['badge'] }}" data-mtl-status>
                                         <span class="w-1.5 h-1.5 rounded-full {{ $meta['dot'] }}"></span> {{ $meta['label'] }}
                                     </span>
                                 </td>
@@ -184,7 +185,7 @@
                                             </select>
                                         </form>
                                         @if (in_array($finding->id, $openable))
-                                            <a href="{{ route('findings.show', $finding) }}" class="text-[10px] font-bold text-citilinkDarkGreen hover:underline"><i class="fa-regular fa-eye mr-0.5"></i> Lihat DTS</a>
+                                            <a href="{{ route('findings.show', $finding) }}" class="aa-act"><i class="fa-regular fa-eye"></i> Lihat DTS</a>
                                         @endif
                                     </div>
                                 </td>

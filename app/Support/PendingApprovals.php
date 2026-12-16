@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\AuditEngagement;
 use App\Models\AuditProcedure;
 use App\Models\Batl;
+use App\Models\Exsum;
 use App\Models\Finding;
 use App\Models\Lhp;
 use App\Models\Spt;
@@ -20,7 +21,8 @@ use Illuminate\Support\Facades\Cache;
  *   - Audit Program  : Completed → Penyelia SPT; Approved Penyelia → Penanggungjawab SPT.
  *   - KKP            : Judul KKP diajukan (submitted) → Ketua Tim KKP.
  *   - DTS            : Draft DTS (Judul KKP disetujui) → Ketua Tim; DTS belum disetujui Penyelia → Penyelia SPT.
- *   - Laporan Audit  : LHP Menunggu Persetujuan → Penanggungjawab SPT.
+ *   - Laporan Audit  : LHP Menunggu Persetujuan → Penanggungjawab SPT; LHP PKPT disetujui yang EXSUM-nya belum Final
+ *                      → Penanggungjawab SPT (penyusun EXSUM).
  *   - BATL           : BATL Menunggu Persetujuan → Penanggungjawab SPT.
  * Hasil di-cache per user dan dibuang otomatis setiap kali data terkait berubah (versi cache global),
  * sehingga navigasi tetap cepat walau database di Supabase.
@@ -33,7 +35,7 @@ class PendingApprovals
     private const TTL = 300;
 
     /** Model yang perubahannya dapat mengubah hitungan. */
-    private const WATCHED = [Spt::class, AuditEngagement::class, AuditProcedure::class, WorkingPaper::class, WorkingPaperSection::class, Finding::class, Lhp::class, Batl::class];
+    private const WATCHED = [Spt::class, AuditEngagement::class, AuditProcedure::class, WorkingPaper::class, WorkingPaperSection::class, Finding::class, Lhp::class, Exsum::class, Batl::class];
 
     /** Kunci menu => [label untuk tooltip]. */
     public const MENUS = [
@@ -41,7 +43,7 @@ class PendingApprovals
         'audit_program' => 'Audit Program',
         'kkp' => 'Judul KKP',
         'dts' => 'temuan DTS',
-        'lhp' => 'LHP',
+        'lhp' => 'LHP / EXSUM',
         'batl' => 'BATL',
     ];
 
@@ -64,7 +66,10 @@ class PendingApprovals
     {
         $version = (int) Cache::get(self::VERSION_KEY, 0);
 
-        return Cache::remember("pending-approvals:{$user->id}:{$version}", self::TTL, fn () => self::compute($user));
+        // Per portal: dokumen Audit Khusus (Riksus) dan Reguler dihitung terpisah (App\Support\Portal)
+        $portal = Portal::current() ?? 'all';
+
+        return Cache::remember("pending-approvals:{$user->id}:{$portal}:{$version}", self::TTL, fn () => self::compute($user));
     }
 
     /** @return array<string, int> */
@@ -91,12 +96,17 @@ class PendingApprovals
                     : (int) $holders['Penyelia'] === (int) $id;
             })->count();
 
+        // EXSUM: Laporan PKPT yang sudah disetujui tetapi EXSUM-nya belum Final, menunggu Penanggungjawab
+        $exsum = ! Exsum::ready() ? 0 : Lhp::with('spt')->whereIn('status', ['APPROVED', 'FINAL'])->whereHas('spt', $sptRole('penanggungjawab_id'))
+            ->whereDoesntHave('exsum', fn ($q) => $q->where('status', 'FINAL'))->get()
+            ->filter(fn (Lhp $lhp) => Exsum::appliesTo($lhp))->count();
+
         return [
             'spt' => Spt::where('status', 'REVIEW')->where('penanggungjawab_id', $id)->count(),
             'audit_program' => $auditProgram,
             'kkp' => $kkp,
             'dts' => $dts,
-            'lhp' => Lhp::where('status', 'PENDING_APPROVAL')->whereHas('spt', $sptRole('penanggungjawab_id'))->count(),
+            'lhp' => Lhp::where('status', 'PENDING_APPROVAL')->whereHas('spt', $sptRole('penanggungjawab_id'))->count() + $exsum,
             'batl' => Batl::where('status', 'PENDING_APPROVAL')->whereHas('spt', $sptRole('penanggungjawab_id'))->count(),
         ];
     }

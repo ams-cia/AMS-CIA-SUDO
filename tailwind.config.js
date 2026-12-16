@@ -14,9 +14,13 @@ export default {
             fontFamily: {
                 sans: ['Figtree', ...defaultTheme.fontFamily.sans],
             },
+            // Warna merek mengikuti portal (variabel di resources/css/app.css): hijau Reguler, merah Audit Khusus (Riksus)
             colors: {
-                citilinkGreen: '#a2d659',
-                citilinkDarkGreen: '#005b4f',
+                citilinkGreen: 'rgb(var(--ams-brand-accent) / <alpha-value>)',
+                citilinkDarkGreen: 'rgb(var(--ams-brand-dark) / <alpha-value>)',
+                emerald: Object.fromEntries(
+                    [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950].map((step) => [step, `rgb(var(--ams-emerald-${step}) / <alpha-value>)`]),
+                ),
                 bgMockup: '#1a2b25'
             },
             // Utilitas bergaya Tailwind v4 yang dipakai di views (tidak ada bawaan di v3)

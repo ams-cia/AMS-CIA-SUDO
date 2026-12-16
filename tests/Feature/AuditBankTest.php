@@ -9,6 +9,7 @@ use App\Models\BankDocumentCategory;
 use App\Models\BankDocumentVersion;
 use App\Models\Batl;
 use App\Models\Department;
+use App\Models\Exsum;
 use App\Models\Lhp;
 use App\Models\Spt;
 use App\Models\User;
@@ -87,7 +88,9 @@ class AuditBankTest extends TestCase
         $this->kkp($engagement, 'KKP-2025-001');
         $finding = $this->kkpFinding($engagement, ['title' => 'Vendor tidak terdaftar']);
         $finding->forceFill(['rekomendasi' => null])->saveQuietly();
-        Lhp::create(['nomor_lhp' => 'LHP/IA/2025/001', 'tanggal_lhp' => '2025-07-01', 'spt_id' => $this->spt->id, 'judul_lhp' => 'LHP Pengadaan', 'status' => 'APPROVED']);
+        $lhp = Lhp::create(['nomor_lhp' => 'LHP/IA/2025/001', 'tanggal_lhp' => '2025-07-01', 'spt_id' => $this->spt->id, 'judul_lhp' => 'LHP Pengadaan', 'status' => 'APPROVED']);
+        // Exsum = dokumen EXSUM (PKPT) dari menu Laporan Audit
+        Exsum::create(['lhp_id' => $lhp->id, 'spt_id' => $this->spt->id, 'nomor' => 'CITILINK/JKTDA/SUM-001/2025', 'tanggal' => '2025-07-05', 'perihal' => 'LHP Pengadaan', 'status' => 'FINAL']);
         Batl::create(['nomor_batl' => 'BATL/IA/2025/001', 'tanggal_batl' => '2025-08-01', 'spt_id' => $this->spt->id, 'judul_batl' => 'BATL Pengadaan']);
         $this->upload($this->admin, 'SOP')->assertSessionHasNoErrors();
 

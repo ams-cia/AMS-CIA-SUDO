@@ -52,7 +52,7 @@
                         <p class="font-bold text-emerald-950 leading-tight">Follow up Anggota Tim untuk membuat KKP
                             <span class="ml-1 inline-flex items-center px-2 py-0.5 rounded-full bg-citilinkDarkGreen text-white text-[10px] font-black align-middle">{{ $followUps->count() }}</span>
                         </p>
-                        <p class="text-[11px] text-emerald-800">Audit Program sudah Completed, tetapi KKP belum dibuat. Diurutkan dari yang paling lama menunggu.</p>
+                        <p class="text-[11px] text-emerald-800">{{ \App\Support\Portal::isRiksus() ? 'SPT Audit Khusus sudah disetujui' : 'Audit Program sudah Completed' }}, tetapi KKP belum dibuat. Diurutkan dari yang paling lama menunggu.</p>
                     </div>
                 </div>
                 @if ($followUps->count() > $followUpPreview)
@@ -117,52 +117,37 @@
         $barClasses = ['In Progress' => 'border-l-blue-400', 'In Review' => 'border-l-amber-400', 'Reviewed' => 'border-l-emerald-500'];
     @endphp
 
-    <div x-data="workingPaperTable(@js(['rows' => $rows, 'engagement' => $selectedEngagement]))" class="space-y-6">
-        {{-- Ringkasan: klik kartu untuk menyaring tabel --}}
-        <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4" data-kkp-stats>
+    <div x-data="workingPaperTable(@js(['rows' => $rows, 'engagement' => $selectedEngagement]))" class="ams-aa3d ams-list3d space-y-6">
+        {{-- Ringkasan 3D: klik kartu untuk menyaring tabel (komponen x-list3d.*) --}}
+        @php $share = fn ($value) => $total ? (int) round($value / $total * 100) : 0; @endphp
+        <div class="grid grid-cols-2 lg:grid-cols-4 2xl:grid-cols-5 gap-4" data-kkp-stats>
             @foreach ([
-                ['Total KKP', $total, 'text-citilinkDarkGreen', 'border-t-citilinkDarkGreen', 'All', 'fa-folder-open', null],
-                ['In Progress', $counts['In Progress'], 'text-blue-600', 'border-t-blue-500', 'In Progress', 'fa-pen-to-square', 'sedang disusun'],
-                ['In Review', $counts['In Review'], 'text-amber-600', 'border-t-amber-500', 'In Review', 'fa-hourglass-half', 'menunggu ditinjau Ketua Tim'],
-                ['Reviewed', $counts['Reviewed'], 'text-emerald-600', 'border-t-emerald-500', 'Reviewed', 'fa-circle-check', 'telah ditinjau'],
-            ] as [$label, $value, $text, $border, $filter, $icon, $hint])
-                <button type="button" @click="status = '{{ $filter }}'"
-                    class="text-left bg-white rounded-xl shadow-sm border border-gray-100 border-t-4 {{ $border }} p-4 hover:shadow-md transition"
-                    :class="status === '{{ $filter }}' && 'ring-2 ring-citilinkGreen'">
-                    <p class="text-3xl font-black {{ $text }}">{{ $value }}</p>
-                    <p class="mt-1 text-[11px] font-bold uppercase tracking-wider text-gray-500"><i class="fa-solid {{ $icon }} mr-1"></i> {{ $label }}</p>
-                    @if ($hint)
-                        <p class="mt-0.5 text-[10px] text-gray-400">{{ $hint }}</p>
-                    @endif
-                </button>
+                ['Total KKP', $total, 'aa-tone-brand', 'All', 'fa-folder-open', 'seluruh kertas kerja'],
+                ['In Progress', $counts['In Progress'], 'aa-tone-blue', 'In Progress', 'fa-pen-to-square', 'sedang disusun'],
+                ['In Review', $counts['In Review'], 'aa-tone-amber', 'In Review', 'fa-hourglass-half', 'menunggu ditinjau Ketua Tim'],
+                ['Reviewed', $counts['Reviewed'], 'aa-tone-green', 'Reviewed', 'fa-circle-check', 'telah ditinjau'],
+            ] as $index => [$label, $value, $tone, $filter, $icon, $hint])
+                <x-list3d.kpi :tone="$tone" :label="$label" :value="$value" :icon="$icon" :hint="$hint" :delay="$index * 60"
+                    :bar="$filter === 'All' ? ($total ? 100 : 0) : $share($value)" :bar-label="$filter === 'All' ? $years->count().' thn' : null"
+                    x-on:click="status = '{{ $filter }}'" active="status === '{{ $filter }}'" />
             @endforeach
             {{-- Ringkasan saja (bukan filter): seluruh KKP tetap tampil, milik user di urutan teratas --}}
-            <div data-kkp-mine-card class="col-span-2 md:col-span-1 bg-gradient-to-br from-citilinkDarkGreen to-emerald-700 rounded-xl shadow-sm p-4 text-white">
-                <div class="flex items-start justify-between gap-2">
-                    <div>
-                        <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-100"><i class="fa-solid fa-user-check mr-1"></i> KKP Saya</p>
-                        <p class="mt-1 text-3xl font-black">{{ $mineCount }}</p>
-                    </div>
-                    @if ($actionCount)
-                        <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-400 text-amber-950 font-bold text-[10px]"><i class="fa-solid fa-bell"></i> {{ $actionCount }} perlu tindakan</span>
-                    @endif
-                </div>
-                <p class="mt-2 text-[10px] font-bold uppercase tracking-wider text-emerald-100">Judul KKP Disetujui</p>
-                <div class="mt-1 flex items-center gap-2">
-                    <div class="flex-1 h-1.5 rounded-full bg-white/20 overflow-hidden">
-                        <div class="h-full rounded-full bg-citilinkGreen" style="width: {{ $sectionRate }}%"></div>
-                    </div>
-                    <span class="text-xs font-black">{{ $sectionApproved }}/{{ $sectionTotal }}</span>
-                </div>
-            </div>
+            <x-list3d.hero data-kkp-mine-card title="KKP Saya" :value="$mineCount" :percent="$sectionRate"
+                spread-title="Sebaran Status KKP"
+                :spread="[['In Progress', $counts['In Progress'], 'bg-sky-300'], ['In Review', $counts['In Review'], 'bg-amber-300'], ['Reviewed', $counts['Reviewed'], 'bg-lime-300']]">
+                @if ($actionCount)
+                    <p><span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-400 text-amber-950 font-bold"><i class="fa-solid fa-bell"></i> {{ $actionCount }} perlu tindakan</span></p>
+                @endif
+                <p class="text-white/70">Judul KKP Disetujui {{ $sectionApproved }}/{{ $sectionTotal }}</p>
+            </x-list3d.hero>
         </div>
 
-        <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+        <div class="aa-card overflow-hidden" style="animation-delay: 300ms">
             {{-- Panel filter --}}
-            <div class="p-4 border-b border-gray-100 bg-gray-50 space-y-3">
+            <div class="aa-table-head p-4 space-y-3.5">
                 <div class="flex flex-wrap items-center justify-between gap-3">
-                    <h3 class="font-bold text-gray-700 text-sm"><i class="fa-regular fa-folder-open mr-2 text-citilinkDarkGreen"></i> Daftar Kertas Kerja Pemeriksaan</h3>
-                    <span class="text-xs text-gray-500">Menampilkan <strong class="text-gray-700" x-text="filtered.length">{{ $total }}</strong> dari {{ $total }} KKP</span>
+                    <h3 class="font-bold text-gray-800 text-sm flex items-center gap-2.5"><span class="aa-icon aa-icon-sm aa-tone-brand"><i class="fa-regular fa-folder-open"></i></span> Daftar Kertas Kerja Pemeriksaan</h3>
+                    <span class="px-2.5 py-1 rounded-full bg-white/80 border border-gray-200 text-[11px] font-semibold text-gray-600 shadow-sm"><i class="fa-solid fa-list-ol mr-1 text-citilinkDarkGreen"></i>Menampilkan <strong class="text-gray-700" x-text="filtered.length">{{ $total }}</strong> dari {{ $total }} KKP</span>
                 </div>
                 <div class="flex flex-col lg:flex-row gap-3">
                     <div class="relative flex-1">
@@ -185,7 +170,7 @@
                         @endforeach
                     </select>
                 </div>
-                <div class="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Filter status">
+                <div class="aa-tabs-fill flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Filter status">
                     @foreach (['All', ...array_keys(\App\Models\WorkingPaper::STATUSES)] as $tab)
                         <button type="button" @click="status = '{{ $tab }}'" role="tab" :aria-selected="status === '{{ $tab }}'"
                             class="px-3 py-1.5 rounded-lg text-[11px] font-bold border transition"
@@ -204,7 +189,7 @@
             </div>
 
             <div class="overflow-x-auto">
-                <table class="w-full text-left border-collapse">
+                <table class="aa-table w-full text-left border-collapse">
                     <thead>
                         <tr class="bg-gray-100/70 border-b border-gray-200 text-[11px] font-bold text-gray-600 uppercase tracking-wider">
                             <th class="py-3 px-4 whitespace-nowrap">ID KKP</th>

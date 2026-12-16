@@ -8,4 +8,15 @@ export default defineConfig({
             refresh: true,
         }),
     ],
+    build: {
+        rollupOptions: {
+            output: {
+                // Worker pdf.js (.mjs) disalin sebagai .js: server PHP (artisan serve) menyajikan .mjs sebagai
+                // application/octet-stream sehingga browser menolak memuat worker dan thumbnail/pratinjau PDF gagal.
+                assetFileNames: (asset) => ((asset.names?.[0] ?? asset.name ?? '').endsWith('.mjs')
+                    ? 'assets/[name]-[hash].js'
+                    : 'assets/[name]-[hash][extname]'),
+            },
+        },
+    },
 });

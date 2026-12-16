@@ -35,6 +35,7 @@ class User extends Authenticatable
             'is_auditor' => 'boolean',
             'mfa_enabled' => 'boolean',
             'preferences' => 'array',
+            'riksus_access' => 'boolean',
         ];
     }
 

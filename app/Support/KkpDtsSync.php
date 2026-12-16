@@ -79,6 +79,42 @@ class KkpDtsSync
         return $finding;
     }
 
+    /**
+     * Audit Khusus (Riksus) tidak memiliki menu DTS: temuan Judul KKP yang disetujui Ketua Tim langsung final
+     * (tahap Persetujuan) sehingga dapat diuraikan pada Laporan Audit (Lhp::uraianFindings()).
+     */
+    public static function approveForRiksus(?Finding $finding, User $user): void
+    {
+        if (! $finding || ! $finding->isRiksus() || $finding->penyelia_approved_at) {
+            return;
+        }
+        $finding->fill([
+            'dts_stage' => 'Persetujuan',
+            'status' => in_array($finding->status, ['DTS_DRAFT', null], true) ? 'DTS_ISSUED' : $finding->status,
+            'ketua_validated_by' => $user->id, 'ketua_validated_at' => now(),
+            'penyelia_approved_by' => $user->id, 'penyelia_approved_at' => now(),
+            'final_approved_by' => $user->id, 'final_approved_at' => now(),
+        ]);
+        $finding->logHistory('Judul KKP disetujui Ketua Tim — temuan Audit Khusus siap dituangkan ke Laporan', $user);
+        $finding->save();
+    }
+
+    /** Audit Khusus: Judul KKP dibuka kembali → temuannya kembali Draft (mengikuti isi KKP lagi). */
+    public static function reopenForRiksus(?Finding $finding, User $user): void
+    {
+        if (! $finding || ! $finding->isRiksus() || $finding->dts_stage === 'Draft DTS') {
+            return;
+        }
+        $finding->fill([
+            'dts_stage' => 'Draft DTS',
+            'ketua_validated_by' => null, 'ketua_validated_at' => null,
+            'penyelia_approved_by' => null, 'penyelia_approved_at' => null,
+            'final_approved_by' => null, 'final_approved_at' => null,
+        ]);
+        $finding->logHistory('Judul KKP dibuka kembali — temuan Audit Khusus kembali Draft', $user);
+        $finding->save();
+    }
+
     /** Judul KKP dihapus: temuannya ikut dihapus selama masih Draft DTS. */
     public static function removeSection(WorkingPaperSection $section): void
     {
@@ -127,7 +163,7 @@ class KkpDtsSync
     private static function code(WorkingPaper $paper, WorkingPaperSection $section): string
     {
         $base = Finding::numberFromKkp($paper->wp_code);
-        $taken = Finding::where('nomor_dts', 'like', $base.'-%')->pluck('nomor_dts')
+        $taken = Finding::withoutGlobalScope(Finding::PORTAL_SCOPE)->where('nomor_dts', 'like', $base.'-%')->pluck('nomor_dts')
             ->map(fn (string $code) => (int) substr($code, strlen($base) + 1));
         $number = $taken->contains((int) $section->position) ? $taken->max() + 1 : (int) $section->position;
 

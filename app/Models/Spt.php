@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToPortal;
 use App\Models\Concerns\SyncsEngagementStage;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -13,6 +14,7 @@ use Illuminate\Support\Collection;
 
 class Spt extends Model
 {
+    use BelongsToPortal;
     use SoftDeletes;
     use SyncsEngagementStage;
 

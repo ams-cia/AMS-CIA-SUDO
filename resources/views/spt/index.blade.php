@@ -1,12 +1,24 @@
 <x-app-layout>
+    @php
+        $riksus = \App\Support\Portal::isRiksus();
+    @endphp
     <x-feature-banner
-        badge="PENUGASAN AUDIT · IAM 2023"
+        :badge="$riksus ? 'AUDIT KHUSUS (RIKSUS)' : 'PENUGASAN AUDIT · IAM 2023'"
         icon="fa-solid fa-file-signature"
-        title="Surat Perintah Tugas (SPT)"
-        description="Kelola, terbitkan, dan pantaulah Surat Perintah Tugas (SPT) untuk penugasan tim auditor internal Citilink Indonesia sesuai standar Internal Audit Manual (IAM) 2023."
+        :title="$riksus ? 'Surat Perintah Tugas Audit Khusus' : 'Surat Perintah Tugas (SPT)'"
+        :description="$riksus
+            ? 'SPT Pemeriksaan Khusus (DA-003SPT) dibuat langsung tanpa Annual Audit. Tim hanya dapat dipilih dari akun ber-Akses Audit Khusus.'
+            : 'Kelola, terbitkan, dan pantaulah Surat Perintah Tugas (SPT) untuk penugasan tim auditor internal Citilink Indonesia sesuai standar Internal Audit Manual (IAM) 2023.'"
     >
-        {{-- SPT hanya dibuat lewat "Add Draft Annual Audit" (oleh Penyelia Annual Audit); tidak ada SPT tanpa Annual Audit --}}
+        {{-- SPT hanya dibuat lewat "Add Draft Annual Audit" (oleh Penyelia Annual Audit); tidak ada SPT tanpa Annual Audit.
+             Portal Audit Khusus: SPT dibuat langsung. --}}
         <x-slot name="actions">
+            @if ($riksus)
+                <a href="{{ route('spt.create') }}"
+                    class="px-4 py-2.5 bg-citilinkGreen hover:bg-emerald-400 text-citilinkDarkGreen text-xs font-black rounded-xl shadow-md transition flex items-center gap-2">
+                    <i class="fa-solid fa-plus"></i> Buat SPT Audit Khusus
+                </a>
+            @else
             @php
                 $planRows = $auditPlans->map(fn ($plan) => [
                     'id' => $plan->id,
@@ -98,6 +110,7 @@
                     </div>
                 </template>
             </div>
+            @endif
 
         </x-slot>
     </x-feature-banner>
@@ -139,78 +152,119 @@
         $completedRate = $spts->count() ? (int) round(($counts['COMPLETED'] ?? 0) / $spts->count() * 100) : 0;
     @endphp
 
-    <div x-data="sptList()" class="space-y-6">
-        {{-- Ringkasan: klik kartu untuk menyaring tabel --}}
-        <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4" data-spt-stats>
-            <button type="button" @click="status = 'All'"
-                class="text-left bg-white rounded-xl shadow-sm border border-gray-100 border-t-4 border-t-gray-400 p-4 hover:shadow-md transition"
-                :class="status === 'All' && 'ring-2 ring-citilinkGreen'">
-                <p class="text-3xl font-black text-gray-800">{{ $spts->count() }}</p>
-                <p class="mt-1 text-[11px] font-bold uppercase tracking-wider text-gray-500"><i class="fa-solid fa-file-lines mr-1"></i> Total SPT</p>
-            </button>
-            @foreach ($statusMeta as $key => $meta)
+    @php
+        $toneOf = ['All' => 'aa-tone-brand', 'REVIEW' => 'aa-tone-amber', 'APPROVED' => 'aa-tone-green', 'COMPLETED' => 'aa-tone-deep'];
+        $ringLength = 2 * M_PI * 30;
+        $tabs = ['All' => ['Semua', $spts->count()], 'REVIEW' => ['Review', $counts['REVIEW'] ?? 0], 'APPROVED' => ['Approved', $counts['APPROVED'] ?? 0], 'COMPLETED' => ['Completed', $counts['COMPLETED'] ?? 0]];
+    @endphp
+    {{-- Gaya 3D sama dengan Annual Audit: resources/css/app.css blok "ANNUAL AUDIT 3D" (scope .ams-aa3d) --}}
+    <div x-data="sptList()" class="ams-aa3d space-y-6">
+        {{-- Ringkasan: klik kartu untuk menyaring tabel; angka menghitung naik, garis bawah = porsi dari total SPT --}}
+        <div class="grid grid-cols-2 lg:grid-cols-4 2xl:grid-cols-5 gap-4" data-spt-stats>
+            @foreach ([
+                ['All', 'Total SPT', $spts->count(), 'fa-file-lines', null],
+                ['REVIEW', 'Review', $counts['REVIEW'] ?? 0, 'fa-clock-rotate-left', 'menunggu persetujuan'],
+                ['APPROVED', 'Approved', $counts['APPROVED'] ?? 0, 'fa-circle-check', 'menunggu SPT bertanda tangan'],
+                ['COMPLETED', 'Completed', $counts['COMPLETED'] ?? 0, 'fa-flag-checkered', 'SPT bertanda tangan diunggah'],
+            ] as $index => [$key, $label, $value, $icon, $hint])
+                @php $share = $spts->count() ? (int) round($value / $spts->count() * 100) : 0; @endphp
                 <button type="button" @click="status = @js($key)"
-                    class="text-left bg-white rounded-xl shadow-sm border border-gray-100 border-t-4 {{ $meta['top'] }} p-4 hover:shadow-md transition"
-                    :class="status === @js($key) && 'ring-2 ring-citilinkGreen'">
-                    <p class="text-3xl font-black {{ $meta['text'] }}">{{ $counts[$key] ?? 0 }}</p>
-                    <p class="mt-1 text-[11px] font-bold uppercase tracking-wider text-gray-500"><i class="fa-solid {{ $meta['icon'] }} mr-1"></i> {{ $meta['label'] }}</p>
-                    @if ($key === 'APPROVED')
-                        <p class="mt-0.5 text-[10px] text-gray-400">menunggu SPT bertanda tangan</p>
-                    @endif
+                    class="aa-card aa-kpi text-left {{ $toneOf[$key] }}" style="animation-delay: {{ $index * 60 }}ms"
+                    :class="status === @js($key) && 'is-active'">
+                    <div class="flex items-start justify-between gap-3">
+                        <p class="aa-kpi-value" data-countup="{{ $value }}">{{ $value }}</p>
+                        <span class="aa-icon aa-icon-sm"><i class="fa-solid {{ $icon }}"></i></span>
+                    </div>
+                    <p class="mt-2 aa-kpi-label">{{ $label }}</p>
+                    <p class="mt-0.5 text-[10px] text-gray-400 truncate">{{ $hint ?? 'seluruh tahun' }}</p>
+                    <div class="mt-2 flex items-center gap-2">
+                        <div class="aa-kpi-track flex-1"><div class="aa-kpi-fill" style="width: {{ $key === 'All' ? ($spts->count() ? 100 : 0) : $share }}%"></div></div>
+                        <span class="text-[10px] font-bold text-gray-400 tabular-nums">{{ $key === 'All' ? $years->count().' thn' : $share.'%' }}</span>
+                    </div>
                 </button>
             @endforeach
+
             {{-- Ringkasan saja (bukan filter): seluruh SPT tetap tampil, milik user di urutan teratas --}}
-            <div data-spt-mine-card
-                class="col-span-2 md:col-span-1 bg-gradient-to-br from-citilinkDarkGreen to-emerald-700 rounded-xl shadow-sm p-4 text-white">
-                <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-100"><i class="fa-solid fa-user-check mr-1"></i> SPT Saya</p>
-                <p class="mt-1 text-3xl font-black">{{ $mine->count() }}</p>
-                <p class="mt-1.5 text-[10px] text-emerald-100">
-                    @if ($myActions)
-                        <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-400 text-amber-950 font-bold"><i class="fa-solid fa-bell"></i> {{ $myActions }} perlu tindakan Anda</span>
-                    @else
-                        Anda terlibat sebagai Penanggungjawab / Penyelia / Tim
-                    @endif
-                </p>
-                <div class="mt-2 h-1.5 rounded-full bg-white/20 overflow-hidden" title="{{ $completedRate }}% SPT Completed">
-                    <div class="h-full rounded-full bg-citilinkGreen" style="width: {{ $completedRate }}%"></div>
+            <div data-spt-mine-card class="aa-card aa-hero col-span-2 lg:col-span-4 2xl:col-span-1 flex items-center gap-4" style="animation-delay: 240ms">
+                <div class="aa-ring" x-data="{ shown: 0 }" x-init="requestAnimationFrame(() => shown = {{ $completedRate }})" title="{{ $completedRate }}% SPT Completed">
+                    <svg width="76" height="76" viewBox="0 0 76 76" class="-rotate-90" aria-hidden="true">
+                        <circle cx="38" cy="38" r="30" fill="none" stroke-width="8" class="aa-ring-track" />
+                        <circle cx="38" cy="38" r="30" fill="none" stroke-width="8" class="aa-ring-bar"
+                            stroke-dasharray="{{ $ringLength }}" stroke-dashoffset="{{ $ringLength }}"
+                            :stroke-dashoffset="{{ $ringLength }} * (1 - shown / 100)" />
+                    </svg>
+                    <span class="aa-ring-label"><span data-countup="{{ $completedRate }}">{{ $completedRate }}</span><small>%</small></span>
                 </div>
-                <p class="mt-1 text-[10px] text-emerald-100">{{ $completedRate }}% seluruh SPT sudah Completed</p>
+                <div class="min-w-0">
+                    <p class="text-[10.5px] font-extrabold uppercase tracking-widest text-white/80"><i class="fa-solid fa-user-check mr-1"></i> SPT Saya</p>
+                    <p class="mt-0.5 text-2xl font-black leading-none" data-countup="{{ $mine->count() }}">{{ $mine->count() }}</p>
+                    <p class="mt-1.5 text-[10px] text-white/80 leading-snug">
+                        @if ($myActions)
+                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-400 text-amber-950 font-bold"><i class="fa-solid fa-bell"></i> {{ $myActions }} perlu tindakan Anda</span>
+                        @else
+                            Anda terlibat sebagai Penanggungjawab / Penyelia / Tim
+                        @endif
+                    </p>
+                    <p class="mt-1 text-[10px] text-white/70">{{ $completedRate }}% seluruh SPT sudah Completed</p>
+                </div>
+                {{-- Saat kartu ini selebar baris (layar menengah): sebaran status mengisi ruang kanan --}}
+                <div class="hidden lg:block 2xl:hidden flex-1 min-w-0 pl-6 ml-2 border-l border-white/15">
+                    <p class="text-[10.5px] font-extrabold uppercase tracking-widest text-white/80 mb-2">Sebaran Status SPT</p>
+                    @php $spread = [['Review', $counts['REVIEW'] ?? 0, 'bg-amber-300'], ['Approved', $counts['APPROVED'] ?? 0, 'bg-sky-300'], ['Completed', $counts['COMPLETED'] ?? 0, 'bg-lime-300']]; @endphp
+                    <div class="flex h-3 rounded-full overflow-hidden bg-white/15 shadow-inner">
+                        @foreach ($spread as [$label, $count, $color])
+                            @if ($count)
+                                <div class="{{ $color }} border-r-2 border-white/30 last:border-r-0" style="width: {{ $spts->count() ? $count / $spts->count() * 100 : 0 }}%" title="{{ $label }}: {{ $count }}"></div>
+                            @endif
+                        @endforeach
+                    </div>
+                    <div class="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[11px] text-white/90">
+                        @foreach ($spread as [$label, $count, $color])
+                            <span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-full {{ $color }}"></span>{{ $label }} <strong class="tabular-nums">{{ $count }}</strong></span>
+                        @endforeach
+                    </div>
+                </div>
             </div>
         </div>
 
-        <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
-            {{-- Panel filter --}}
-            <div class="p-4 border-b border-gray-100 bg-gray-50 space-y-3">
+        <div class="aa-card overflow-hidden" style="animation-delay: 300ms">
+            {{-- Panel filter: grid selebar kartu (tanpa ruang kosong di kanan) --}}
+            <div class="aa-table-head p-4 space-y-3.5">
                 <div class="flex flex-wrap items-center justify-between gap-3">
-                    <h3 class="font-bold text-gray-700 text-sm"><i class="fa-solid fa-list mr-2 text-citilinkDarkGreen"></i> Daftar Surat Perintah Tugas</h3>
-                    <span class="text-xs text-gray-500">Menampilkan <strong class="text-gray-700" x-text="matches.length">{{ $spts->count() }}</strong> dari {{ $spts->count() }} SPT</span>
+                    <h3 class="font-bold text-gray-800 text-sm flex items-center gap-2.5">
+                        <span class="aa-icon aa-icon-sm aa-tone-brand"><i class="fa-solid fa-list"></i></span> Daftar Surat Perintah Tugas
+                    </h3>
+                    <span class="px-2.5 py-1 rounded-full bg-white/80 border border-gray-200 text-[11px] font-semibold text-gray-600 shadow-sm">
+                        <i class="fa-solid fa-list-ol mr-1 text-citilinkDarkGreen"></i>
+                        Menampilkan <strong class="text-gray-800" x-text="matches.length">{{ $spts->count() }}</strong> dari {{ $spts->count() }} SPT
+                    </span>
                 </div>
-                <div class="flex flex-col lg:flex-row gap-3">
-                    <div class="relative flex-1">
+                <div class="grid grid-cols-1 sm:grid-cols-4 xl:grid-cols-12 gap-3">
+                    <div class="relative sm:col-span-4 xl:col-span-8">
                         <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
                         <input type="search" x-model="search" placeholder="Cari No. SPT, judul, Group Divisi, tim, atau status..." aria-label="Cari SPT"
-                            class="w-full pl-8 border border-gray-200 rounded-lg text-xs py-2 focus:ring-1 focus:ring-citilinkGreen focus:border-citilinkGreen">
+                            class="aa-input w-full h-10 pl-9 border border-gray-200 rounded-lg text-xs focus:ring-1 focus:ring-citilinkGreen focus:border-citilinkGreen">
                     </div>
                     <select x-model="year" aria-label="Filter Tahun"
-                        class="lg:w-40 border border-gray-200 rounded-lg text-xs py-2 pl-3 pr-8 focus:ring-1 focus:ring-citilinkGreen focus:border-citilinkGreen">
+                        class="aa-input w-full h-10 sm:col-span-3 xl:col-span-2 border border-gray-200 rounded-lg text-xs pl-3 pr-8 focus:ring-1 focus:ring-citilinkGreen focus:border-citilinkGreen">
                         <option value="">Semua Tahun</option>
                         @foreach ($years as $option)
                             <option value="{{ $option }}">Tahun {{ $option }}</option>
                         @endforeach
                     </select>
-                    <div class="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Filter status">
-                        @foreach (['All' => ['Semua', $spts->count()], 'REVIEW' => ['Review', $counts['REVIEW'] ?? 0], 'APPROVED' => ['Approved', $counts['APPROVED'] ?? 0], 'COMPLETED' => ['Completed', $counts['COMPLETED'] ?? 0]] as $key => [$label, $value])
-                            <button type="button" @click="status = @js($key)" role="tab" :aria-selected="status === @js($key)"
-                                class="px-3 py-1.5 rounded-lg text-[11px] font-bold border transition"
-                                :class="status === @js($key) ? 'bg-citilinkDarkGreen text-white border-citilinkDarkGreen' : 'bg-white text-gray-600 border-gray-200 hover:border-citilinkGreen'">
-                                {{ $label }} <span class="ml-1 opacity-70">{{ $value }}</span>
-                            </button>
-                        @endforeach
-                        <button type="button" @click="search = ''; status = 'All'; year = ''" x-show="search || status !== 'All' || year" x-cloak
-                            class="px-3 py-1.5 bg-white border border-gray-200 hover:border-red-300 hover:text-red-600 text-gray-600 text-[11px] font-bold rounded-lg transition">
-                            <i class="fa-solid fa-xmark mr-1"></i> Reset
+                    <button type="button" @click="search = ''; status = 'All'; year = ''" :disabled="!(search || status !== 'All' || year)" title="Hapus pencarian & filter"
+                        class="h-10 xl:col-span-2 inline-flex items-center justify-center gap-1.5 px-4 bg-white border rounded-xl text-xs font-bold transition"
+                        :class="search || status !== 'All' || year ? 'border-gray-300 text-gray-700 hover:border-red-300 hover:text-red-600' : 'border-gray-200 text-gray-400 cursor-default'">
+                        <i class="fa-solid fa-xmark"></i> Reset
+                    </button>
+                </div>
+                <div class="aa-segment grid grid-cols-2 sm:grid-cols-4 w-full" role="tablist" aria-label="Filter status">
+                    @foreach ($tabs as $key => [$label, $value])
+                        <button type="button" @click="status = @js($key)" role="tab" :aria-selected="status === @js($key)"
+                            class="aa-tab justify-center {{ $toneOf[$key] }}" :class="status === @js($key) && 'is-active'">
+                            {{ $label }} <span class="aa-tab-count">{{ $value }}</span>
                         </button>
-                    </div>
+                    @endforeach
                 </div>
                 @if ($mine->isNotEmpty())
                     <p class="text-[11px] text-gray-500"><i class="fa-solid fa-thumbtack mr-1 text-emerald-600"></i> Seluruh SPT ditampilkan: SPT tempat Anda terlibat ({{ $mine->count() }}) paling atas, lalu SPT lainnya — masing-masing diurutkan dari tahun terbaru.</p>
@@ -218,7 +272,7 @@
             </div>
 
             <div class="overflow-x-auto">
-                <table class="w-full text-left border-collapse">
+                <table class="aa-table w-full text-left border-collapse">
                     <thead>
                         <tr class="bg-gray-100/70 border-b border-gray-200 text-[11px] font-bold text-gray-600 uppercase tracking-wider">
                             <th class="py-3 px-4">No. SPT</th>
@@ -238,16 +292,17 @@
                                 $key = $statusOf($spt);
                                 $action = $actionOf($spt);
                                 $isMine = ! empty($spt->my_roles);
+                                [$typeTone, $typeIcon] = ['DA-002SPT' => ['aa-tone-sky', 'fa-magnifying-glass'], 'DA-003SPT' => ['aa-tone-violet', 'fa-user-shield']][$spt->tipe_spt] ?? ['aa-tone-brand', 'fa-clipboard-check'];
                             @endphp
-                            <tr class="transition border-l-4 {{ $statusMeta[$key]['bar'] }} {{ $isMine ? 'bg-emerald-50/40 hover:bg-emerald-50' : 'hover:bg-gray-50' }}"
+                            <tr class="aa-row transition border-l-4 {{ $statusMeta[$key]['bar'] }} {{ $isMine ? 'bg-emerald-50/40 hover:bg-emerald-50' : 'hover:bg-gray-50' }}" style="--i: {{ $loop->index % 10 }}"
                                 data-status="{{ $key }}" data-year="{{ $spt->list_year }}" data-mine="{{ $isMine ? '1' : '0' }}">
                                 <td class="py-3 px-4 align-top whitespace-nowrap">
                                     @if ($spt->canView($currentUser))
-                                        <a href="{{ route('spt.show', $spt->id) }}" class="font-mono font-bold text-citilinkDarkGreen hover:underline">{{ $spt->nomor_surat }}</a>
+                                        <a href="{{ route('spt.show', $spt->id) }}" class="aa-id text-[11px]">{{ $spt->nomor_surat }}</a>
                                     @else
-                                        <span class="font-mono font-bold text-citilinkDarkGreen">{{ $spt->nomor_surat }}</span>
+                                        <span class="aa-id text-[11px]">{{ $spt->nomor_surat }}</span>
                                     @endif
-                                    <div class="mt-1 flex items-center gap-1.5">
+                                    <div class="mt-1.5 flex items-center gap-1.5">
                                         <span class="px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 font-bold text-[10px]">FY {{ $spt->list_year }}</span>
                                         @if ($spt->tipe_spt)
                                             <span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold text-[10px]">{{ $spt->tipe_spt }}</span>
@@ -256,6 +311,9 @@
                                     <p class="mt-1 text-[10px] text-gray-500"><i class="fa-regular fa-calendar mr-1 text-gray-400"></i>{{ $spt->tanggal_surat?->locale('id')->translatedFormat('d M Y') ?? '-' }}</p>
                                 </td>
                                 <td class="py-3 px-4 align-top">
+                                    <div class="flex items-start gap-3">
+                                    <span class="aa-icon aa-icon-sm {{ $typeTone }}" aria-hidden="true"><i class="fa-solid {{ $typeIcon }}"></i></span>
+                                    <div class="min-w-0">
                                     <p class="font-bold text-gray-900 leading-snug">{{ $spt->perihal ?? 'Audit Internal Operasional' }}</p>
                                     <p class="mt-1 text-[10px] text-gray-500">
                                         <i class="fa-solid fa-building mr-1 text-gray-400"></i>
@@ -275,6 +333,8 @@
                                             @endif
                                         </div>
                                     @endif
+                                    </div>
+                                    </div>
                                 </td>
                                 <td class="py-3 px-4 align-top">
                                     @if ($spt->penyelia)
@@ -303,11 +363,11 @@
                                 </td>
                                 <td class="py-3 px-4 align-top">
                                     @if ($spt->isCompleted())
-                                        <span class="inline-flex items-center gap-[0.4em] whitespace-nowrap leading-none bg-citilinkDarkGreen text-white font-bold px-[0.9em] py-[0.5em] rounded-full text-[10px]"><i class="fa-solid fa-flag-checkered w-[1em] text-[1em] leading-none text-center"></i><span>COMPLETED</span></span>
+                                        <span class="aa-pill inline-flex items-center gap-[0.4em] whitespace-nowrap leading-none bg-citilinkDarkGreen text-white font-bold px-[0.9em] py-[0.5em] rounded-full text-[10px]"><i class="fa-solid fa-flag-checkered w-[1em] text-[1em] leading-none text-center"></i><span>COMPLETED</span></span>
                                     @elseif($spt->status === 'APPROVED')
-                                        <span class="inline-flex items-center gap-[0.4em] whitespace-nowrap leading-none bg-green-100 text-citilinkDarkGreen font-bold px-[0.9em] py-[0.5em] rounded-full text-[10px]"><i class="fa-solid fa-circle-check w-[1em] text-[1em] leading-none text-center"></i><span>APPROVED</span></span>
+                                        <span class="aa-pill inline-flex items-center gap-[0.4em] whitespace-nowrap leading-none bg-green-100 text-citilinkDarkGreen font-bold px-[0.9em] py-[0.5em] rounded-full text-[10px]"><i class="fa-solid fa-circle-check w-[1em] text-[1em] leading-none text-center"></i><span>APPROVED</span></span>
                                     @else
-                                        <span class="inline-flex items-center gap-[0.4em] whitespace-nowrap leading-none bg-amber-100 text-amber-800 font-bold px-[0.9em] py-[0.5em] rounded-full text-[10px]"><i class="fa-solid fa-clock-rotate-left w-[1em] text-[1em] leading-none text-center"></i><span>REVIEW</span></span>
+                                        <span class="aa-pill inline-flex items-center gap-[0.5em] whitespace-nowrap leading-none bg-amber-100 text-amber-800 font-bold px-[0.9em] py-[0.5em] rounded-full text-[10px]"><span class="aa-live-dot w-1.5 h-1.5 rounded-full bg-amber-500 text-amber-500"></span><span>REVIEW</span></span>
                                         @if ($spt->open_comments_count)
                                             <div class="mt-1.5 inline-flex items-center gap-1 whitespace-nowrap text-[10px] font-semibold text-amber-700"><i class="fa-regular fa-comment-dots"></i> {{ $spt->open_comments_count }} komentar terbuka</div>
                                         @endif
@@ -316,7 +376,7 @@
                                 {{-- SPT bertanda tangan basah: diunggah Penyelia SPT setelah SPT disetujui (→ Completed) --}}
                                 <td class="py-3 px-4 align-top min-w-[10rem]" data-spt-signed>
                                     @if ($spt->signed_file_path)
-                                        <a href="{{ route('spt.signed', $spt) }}" target="_blank" class="inline-flex items-center gap-1.5 font-semibold text-citilinkDarkGreen hover:underline" title="{{ $spt->signed_file_name }}">
+                                        <a href="{{ route('spt.signed', $spt) }}" target="_blank" class="aa-act" title="{{ $spt->signed_file_name }}">
                                             <i class="fa-solid fa-file-signature"></i> Lihat File
                                         </a>
                                         <div class="text-[10px] text-gray-400 mt-0.5">{{ $spt->signed_uploaded_at?->locale('id')->translatedFormat('d M Y H:i') }}</div>
@@ -332,7 +392,7 @@
                                     @elseif ($spt->canUploadSigned($currentUser))
                                         <form method="POST" action="{{ route('spt.signed.store', $spt) }}" enctype="multipart/form-data" class="inline">
                                             @csrf
-                                            <label class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-citilinkDarkGreen hover:bg-emerald-800 text-white font-bold rounded-lg text-[11px] cursor-pointer whitespace-nowrap transition">
+                                            <label class="aa-btn inline-flex items-center gap-1.5 px-3 py-1.5 font-bold text-[11px] cursor-pointer whitespace-nowrap">
                                                 <i class="fa-solid fa-upload"></i> Upload SPT TTD
                                                 <input type="file" name="signed_file" accept=".pdf,.png,.jpg,.jpeg" class="hidden" onchange="this.form.requestSubmit()">
                                             </label>
@@ -346,19 +406,19 @@
                                 </td>
                                 <td class="py-3 px-4 align-top text-center">
                                     @if($spt->status === 'APPROVED')
-                                        <a href="{{ route('spt.show', $spt->id) }}" class="inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 bg-white border border-gray-200 hover:border-citilinkGreen hover:bg-emerald-50 text-gray-700 font-semibold rounded-lg transition text-[11px]">
-                                            <i class="fa-solid fa-eye text-citilinkDarkGreen"></i> Cetak / Detail
+                                        <a href="{{ route('spt.show', $spt->id) }}" class="aa-act aa-act-primary whitespace-nowrap">
+                                            <i class="fa-solid fa-eye"></i> Cetak / Detail
                                         </a>
                                     @else
                                         @if($canReview)
                                             <div class="flex items-center justify-center gap-2">
-                                                <a href="{{ route('spt.show', $spt->id) }}" class="inline-flex items-center gap-1 whitespace-nowrap px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold rounded-lg transition text-[11px] border border-blue-200">
+                                                <a href="{{ route('spt.show', $spt->id) }}" class="aa-act whitespace-nowrap !text-blue-700 !border-blue-200">
                                                     <i class="fa-solid fa-comments text-blue-600"></i> Review
                                                 </a>
                                                 @if($isApprover)
                                                 <form action="{{ route('spt.approve', $spt->id) }}" method="POST" class="inline">
                                                     @csrf
-                                                    <button type="submit" data-confirm="Apakah Anda yakin ingin menyetujui (Approve) SPT ini?" class="inline-flex items-center gap-1 whitespace-nowrap px-3 py-1.5 bg-citilinkGreen hover:bg-emerald-400 text-citilinkDarkGreen font-bold rounded-lg transition text-[11px] shadow-sm cursor-pointer">
+                                                    <button type="submit" data-confirm="Apakah Anda yakin ingin menyetujui (Approve) SPT ini?" class="aa-act aa-act-primary whitespace-nowrap cursor-pointer">
                                                         <i class="fa-solid fa-check-double"></i> Setujui
                                                     </button>
                                                 </form>
@@ -376,7 +436,7 @@
                                             <form action="{{ route('spt.destroy', $spt) }}" method="POST" class="inline" data-confirm="{{ "Hapus SPT {$spt->nomor_surat}?" }}">
                                                 @csrf
                                                 @method('DELETE')
-                                                <button type="submit" class="inline-flex items-center gap-1 px-3 py-1.5 bg-white border border-red-200 hover:bg-red-50 text-red-600 font-semibold rounded-lg transition text-[11px]">
+                                                <button type="submit" class="aa-act aa-act-danger">
                                                     <i class="fa-solid fa-trash-can"></i> Hapus
                                                 </button>
                                             </form>
@@ -390,7 +450,7 @@
                                     <div class="w-16 h-16 rounded-full bg-gray-100 mx-auto flex items-center justify-center">
                                         <i class="fa-regular fa-folder-open text-3xl text-gray-400"></i>
                                     </div>
-                                    <p class="mt-3 text-sm">Belum ada SPT. Buat lewat tombol "Add Draft Annual Audit".</p>
+                                    <p class="mt-3 text-sm">Belum ada SPT. Buat lewat tombol {{ $riksus ? '"Buat SPT Audit Khusus"' : '"Add Draft Annual Audit"' }}.</p>
                                 </td>
                             </tr>
                         @endforelse

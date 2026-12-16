@@ -6,6 +6,7 @@ use App\Models\AuditEngagement;
 use App\Models\AuditPlan;
 use App\Models\AuditProcedure;
 use App\Models\Department;
+use App\Models\Exsum;
 use App\Models\Finding;
 use App\Models\Lhp;
 use App\Models\Recommendation;
@@ -137,6 +138,11 @@ class AuditEngagementTest extends TestCase
         $lhp = Lhp::create(['spt_id' => $spt->id, 'nomor_lhp' => 'LHP-001', 'tanggal_lhp' => '2026-12-01', 'judul_lhp' => 'LHP', 'status' => 'DRAFT']);
         $this->assertSame('LHA', $engagement->fresh()->current_stage);
         $lhp->update(['status' => 'APPROVED']);
+        // 5 → 6: PKPT → Executive Summary; 6 → 7: EXSUM difinalkan Penanggungjawab
+        $this->assertSame('Executive Summary', $engagement->fresh()->current_stage);
+        $exsum = Exsum::create(['lhp_id' => $lhp->id, 'spt_id' => $spt->id, 'nomor' => 'SUM-001', 'tanggal' => '2026-12-05', 'perihal' => 'LHP', 'status' => 'DRAFT']);
+        $this->assertSame('Executive Summary', $engagement->fresh()->current_stage);
+        $exsum->update(['status' => 'FINAL']);
         $this->assertSame('Monitoring Tindak Lanjut', $engagement->fresh()->current_stage);
         $recommendation->update(['status' => 'Closed']);
         $this->assertSame(['Closed', 100], [$engagement->fresh()->current_stage, $engagement->fresh()->progress]);

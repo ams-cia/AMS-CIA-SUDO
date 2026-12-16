@@ -113,10 +113,11 @@ class NationalHolidayTest extends TestCase
         $this->actingAs($admin)->post(route('calendar.sync-holidays'), ['year' => 2035])->assertSessionHasErrors('year');
     }
 
-    public function test_calendar_menu_is_last_feature_in_sidebar(): void
+    public function test_calendar_menu_sits_before_notifications_in_alat_kerja(): void
     {
         $html = $this->actingAs(User::factory()->create())->get(route('calendar.index'))->assertOk()->getContent();
 
-        $this->assertGreaterThan(strpos($html, '<span class="sb-label">Notifications'), strpos($html, '<span class="sb-label">Kalender Kerja'));
+        $this->assertGreaterThan(strpos($html, '>Alat Kerja<'), strpos($html, '<span class="sb-label">Kalender Kerja'));
+        $this->assertGreaterThan(strpos($html, '<span class="sb-label">Kalender Kerja'), strpos($html, '<span class="sb-label">Notifications'));
     }
 }

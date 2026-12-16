@@ -21,6 +21,7 @@ use App\Http\Controllers\DirectorateController;
 use App\Http\Controllers\FindingBankController;
 use App\Http\Controllers\FindingController;
 use App\Http\Controllers\GlobalSearchController;
+use App\Http\Controllers\ExsumController;
 use App\Http\Controllers\LhpController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PenanggungjawabController;
@@ -79,6 +80,8 @@ Route::middleware('auth')->group(function () {
 });
 
 require __DIR__.'/auth.php';
+// Portal Audit Khusus (Riksus), mode tersembunyi bertema merah
+require __DIR__.'/riksus.php';
 
 // Backend (Super Admin): dashboard sistem, manajemen user, Group Divisi, Direktorat, Perubahan Struktur,
 // role & hak akses (Gate manage-system). Administrator hanya memegang front end.
@@ -131,6 +134,7 @@ Route::middleware('auth')->group(function () {
         Route::resource('recommendations', RecommendationController::class)->only(['destroy']);
         Route::resource('batls', BatlController::class)->only(['destroy']);
         Route::resource('lhps', LhpController::class)->only(['destroy']);
+        Route::resource('exsums', ExsumController::class)->only(['destroy']);
     });
 
     Route::get('/spt/{spt}/pdf', [SptController::class, 'exportPdf'])->name('spt.pdf');
@@ -276,6 +280,12 @@ Route::middleware('auth')->group(function () {
     Route::patch('/lhps/{lhp}/workflow', [LhpController::class, 'workflow'])->name('lhps.workflow');
     // Edit isi Laporan langsung di mode review (Penyelia SPT, Draft; dicek di controller)
     Route::patch('/lhps/{lhp}/inline', [LhpController::class, 'inlineUpdate'])->name('lhps.inline');
+    // Executive Summary (EXSUM): Laporan PKPT yang sudah disetujui, disusun & difinalkan Penanggungjawab SPT (dicek di controller)
+    Route::resource('exsums', ExsumController::class)->only(['create', 'store', 'show', 'edit', 'update']);
+    Route::get('/exsums/{exsum}/print', [ExsumController::class, 'print'])->name('exsums.print');
+    Route::patch('/exsums/{exsum}/finalize', [ExsumController::class, 'finalize'])->name('exsums.finalize');
+    Route::post('/exsums/{exsum}/signed', [ExsumController::class, 'uploadSigned'])->name('exsums.signed.store');
+    Route::get('/exsums/{exsum}/signed', [ExsumController::class, 'signed'])->name('exsums.signed');
     Route::get('/tindak-lanjut', [TindakLanjutController::class, 'index'])->name('tindak-lanjut.index');
     Route::patch('/tindak-lanjut/{finding}', [TindakLanjutController::class, 'updateStatus'])->name('tindak-lanjut.update');
 

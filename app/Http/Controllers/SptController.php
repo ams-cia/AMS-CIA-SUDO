@@ -8,6 +8,7 @@ use App\Models\Department;
 use App\Models\Spt;
 use App\Models\SptComment;
 use App\Models\User;
+use App\Support\Portal;
 use App\Notifications\AuditActivity;
 use App\Services\CalendarNotAvailableException;
 use App\Services\WorkDayCalculator;
@@ -36,7 +37,7 @@ class SptController extends Controller
             ->sort(fn (Spt $a, Spt $b) => [empty($a->my_roles), $b->list_year, $b->tanggal_surat?->timestamp ?? 0, $b->id]
                 <=> [empty($b->my_roles), $a->list_year, $a->tanggal_surat?->timestamp ?? 0, $a->id])
             ->values();
-        $auditPlans = AuditPlan::with(['division', 'auditor', 'penyelia'])
+        $auditPlans = Portal::isRiksus() ? collect() : AuditPlan::with(['division', 'auditor', 'penyelia'])
             ->withCount('spts')
             // Pilihan "Add Draft Annual Audit": hanya yang Planned dan In Progress
             ->whereIn('status', ['Planned', 'In Progress'])
@@ -49,10 +50,12 @@ class SptController extends Controller
     public function create(Request $request)
     {
         // Ketua Tim & Anggota Tim dipilih Penyelia dari user mana pun selain Super Admin & Administrator
-        $users = User::assignable()->orderBy('first_name')->get();
+        // (portal Audit Khusus: hanya akun ber-Akses Riksus)
+        $users = self::teamCandidates()->orderBy('first_name')->get();
+        $riksus = Portal::isRiksus();
 
         // Draft dari Annual Audit: tipe SPT, perihal, unit kerja, ketua tim, dan periode diambil dari rencana
-        $auditPlan = $request->filled('audit_plan')
+        $auditPlan = ! $riksus && $request->filled('audit_plan')
             ? AuditPlan::with(['division', 'auditor'])->findOrFail($request->query('audit_plan'))
             : null;
 
@@ -64,12 +67,13 @@ class SptController extends Controller
         }
         // SPT hanya dibuat dari Annual Audit ("Add Draft Annual Audit"), oleh Penyelia yang ditetapkan
         // pada Annual Audit tersebut; tidak ada SPT tanpa Annual Audit
-        if (! $auditPlan) {
+        // Portal Audit Khusus: SPT Pemeriksaan Khusus dibuat langsung (dasar: IOC), tanpa Annual Audit
+        if (! $auditPlan && ! $riksus) {
             return redirect()->route('spt.index')->with('error', 'SPT dibuat lewat tombol "Add Draft Annual Audit": pilih Annual Audit yang menjadi dasar SPT.');
         }
         abort_if($auditPlan && ! $auditPlan->canCreateSpt($request->user()), 403, 'Draft SPT dari Annual Audit ini hanya dapat dibuat oleh Penyelia yang ditetapkan pada Annual Audit.');
 
-        $sptType = $auditPlan ? $auditPlan->sptType() : $request->query('type', 'DA-001SPT');
+        $sptType = $riksus ? 'DA-003SPT' : ($auditPlan ? $auditPlan->sptType() : $request->query('type', 'DA-001SPT'));
         if (! in_array($sptType, ['DA-001SPT', 'DA-002SPT', 'DA-003SPT'], true)) {
             $sptType = 'DA-001SPT';
         }
@@ -102,7 +106,8 @@ class SptController extends Controller
             $defaultMengingat = 'Undang-Undang Republik Indonesia Nomor 19 tahun 2003 tanggal 19 Juni 2003 tentang Badan Usaha Milik Negara';
             $defaultMemutuskan = "Melakukan Audit Tujuan Tertentu terhadap Audit Internal Kepatuhan Operasional & Manajemen Risiko.\nDengan waktu pelaksanaan tugas mulai tanggal {$startLabel} sampai dengan tanggal {$endLabel}.\n\nAgar pemeriksaan ini berjalan lancar maka kepada Divisi terkait supaya membantu sepenuhnya.";
         } elseif ($sptType === 'DA-003SPT') {
-            $generatedNomor = "CITILINK/JKTDZQG/ST-{$countNext}/{$year}";
+            // Nomor SPT Audit Khusus dibedakan agar tidak bentrok dengan SPT Reguler (tetap dapat diubah di form)
+            $generatedNomor = $riksus ? "CITILINK/JKTDZQG/ST-RIKSUS-{$countNext}/{$year}" : "CITILINK/JKTDZQG/ST-{$countNext}/{$year}";
             $defaultMenimbang = "a. Bahwa berdasarkan indikasi potensi ketidaksesuaian operasional maka dipandang perlu untuk dilanjutkan dengan Pemeriksaan Khusus.\nb. Bahwa berdasarkan pertimbangan sebagaimana dimaksud dalam huruf a, nama-nama yang tercantum dalam Surat Tugas mampu dan cakap untuk melaksanakan tugas sebagaimana dimaksud.";
             // Mengikuti template resmi DA-003SPT: Menimbang & Memperhatikan berbutir a./b., Untuk berupa paragraf
             $defaultMengingat = "a. Undang-Undang Republik Indonesia Nomor 19 tahun 2003 tanggal 19 Juni 2003 tentang Badan Usaha Milik Negara\nb. IOC Review Bukti Awal Nomor IOC/IA/{$year}/001 tentang Penelusuran Bukti Awal Operasional";
@@ -154,8 +159,11 @@ class SptController extends Controller
     public function store(Request $request)
     {
         $validated = $this->validated($request);
-        // SPT baru wajib berasal dari Annual Audit ("Add Draft Annual Audit")
-        if (empty($validated['audit_plan_id'])) {
+        $riksus = Portal::isRiksus();
+        // SPT baru wajib berasal dari Annual Audit ("Add Draft Annual Audit"); portal Audit Khusus: langsung
+        if ($riksus) {
+            $validated['audit_plan_id'] = null;
+        } elseif (empty($validated['audit_plan_id'])) {
             throw ValidationException::withMessages(['audit_plan_id' => 'SPT harus dibuat dari Annual Audit lewat tombol "Add Draft Annual Audit".']);
         }
 
@@ -170,13 +178,13 @@ class SptController extends Controller
 
         // Penanggungjawab & Penyelia mengikuti Annual Audit; Penyelia hanya memilih Ketua Tim & Anggota Tim
         $validated['penanggungjawab_id'] = $auditPlan->penanggungjawab_id ?? $validated['penanggungjawab_id'] ?? null;
-        $validated['penyelia_id'] = $auditPlan->penyelia_id;
+        $validated['penyelia_id'] = $auditPlan ? $auditPlan->penyelia_id : ($validated['penyelia_id'] ?? null);
         if (! $validated['penanggungjawab_id']) {
             throw ValidationException::withMessages(['penanggungjawab_id' => 'Annual Audit ini belum memiliki Penanggungjawab. Minta Administrator menetapkannya lewat Edit Plan.']);
         }
 
         $sptData = $validated;
-        $sptData['tipe_spt'] = $request->input('tipe_spt', 'DA-001SPT');
+        $sptData['tipe_spt'] = $riksus ? 'DA-003SPT' : $request->input('tipe_spt', 'DA-001SPT');
         $sptData['status'] = 'REVIEW';
         $sptData['created_by'] = auth()->id();
 
@@ -273,7 +281,7 @@ class SptController extends Controller
 
         return view('spt.create', [
             'spt' => $spt,
-            'users' => User::assignable()->get(),
+            'users' => self::teamCandidates()->get(),
             'departments' => Department::options([$spt->department_id, $spt->auditPlan?->division_id]),
             'generatedNomor' => $spt->nomor_surat,
             'sptType' => $sptType,
@@ -420,12 +428,19 @@ class SptController extends Controller
         return redirect()->route('spt.index')->with('status', "Surat Perintah Tugas {$spt->nomor_surat} dihapus.");
     }
 
+    /** Calon tim SPT: user non-admin; di portal Audit Khusus hanya akun ber-Akses Riksus. */
+    public static function teamCandidates()
+    {
+        return User::assignable()->when(Portal::isRiksus(), fn ($query) => $query->where('riksus_access', true));
+    }
+
     /** Validasi tambah & ubah SPT. */
     private function validated(Request $request, ?Spt $spt = null): array
     {
         // SPT dari Annual Audit: Penanggungjawab & Penyelia diambil dari Annual Audit, bukan dari isian form
         $fromAnnualAudit = $spt ? $spt->audit_plan_id !== null : $request->filled('audit_plan_id');
-        $teamLead = $fromAnnualAudit ? 'nullable|exists:users,id' : 'required|exists:users,id';
+        // Portal Audit Khusus: seluruh tim SPT harus akun ber-Akses Riksus
+        $member = Portal::isRiksus() ? Rule::exists('users', 'id')->where('riksus_access', true) : 'exists:users,id';
 
         $validated = $request->validate([
             'tipe_spt' => 'nullable|string|max:50',
@@ -442,11 +457,11 @@ class SptController extends Controller
                 AuditPlan::whereKey($request->input('audit_plan_id') ?: $spt?->audit_plan_id)->value('division_id'),
             ])],
             'audit_plan_id' => 'nullable|exists:audit_plans,id',
-            'penanggungjawab_id' => $teamLead,
-            'penyelia_id' => $teamLead,
-            'ketua_tim_id' => 'nullable|exists:users,id',
+            'penanggungjawab_id' => [$fromAnnualAudit ? 'nullable' : 'required', $member],
+            'penyelia_id' => [$fromAnnualAudit ? 'nullable' : 'required', $member],
+            'ketua_tim_id' => ['nullable', $member],
             'anggota_ids' => 'nullable|array',
-            'anggota_ids.*' => 'exists:users,id',
+            'anggota_ids.*' => [$member],
             'menimbang' => 'required|string',
             'mengingat' => 'required|string',
             'memutuskan' => 'required|string',
@@ -454,6 +469,10 @@ class SptController extends Controller
             'department_id.required' => 'Group Divisi wajib dipilih.',
             'department_id.exists' => 'Group Divisi harus dipilih dari daftar Group Divisi aktif.',
             'nomor_surat.unique' => 'Nomor surat sudah dipakai SPT lain.',
+        ] + array_fill_keys(
+            ['penanggungjawab_id.exists', 'penyelia_id.exists', 'ketua_tim_id.exists', 'anggota_ids.*.exists'],
+            'Pilihan tim tidak valid'.(Portal::isRiksus() ? ': hanya akun ber-Akses Audit Khusus.' : '.')
+        ) + [
         ]);
 
         // Tanggal selesai: nilai yang diisi (boleh diubah di luar 90 hari kerja); bila kosong

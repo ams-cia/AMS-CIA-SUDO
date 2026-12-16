@@ -239,7 +239,7 @@
             <!-- Action Buttons -->
             <div class="mt-8 pt-4 border-t border-gray-100 flex items-center justify-end gap-3">
                 <a href="{{ route('spt.index') }}" class="px-5 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-semibold rounded-lg transition">Batal</a>
-                <button type="submit" class="px-5 py-2.5 bg-citilinkDarkGreen hover:bg-[#004a40] text-white text-sm font-semibold rounded-lg shadow-md transition flex items-center gap-2">
+                <button type="submit" class="px-5 py-2.5 bg-citilinkDarkGreen hover:bg-[rgb(var(--ams-brand-deep2))] text-white text-sm font-semibold rounded-lg shadow-md transition flex items-center gap-2">
                     <i class="fa-solid fa-check-circle"></i> {{ $editing ? 'Simpan Perubahan' : 'Simpan & Terbitkan SPT' }}
                 </button>
             </div>

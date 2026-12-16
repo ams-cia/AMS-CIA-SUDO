@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Notifications\AuditActivity;
+use App\Support\Portal;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -33,7 +34,7 @@ class NotificationController extends Controller
             'filter' => $filter,
             'notifications' => $notifications,
             'items' => AuditActivity::presentAll($notifications->getCollection(), $user),
-            'unreadCount' => $user->unreadNotifications()->count(),
+            'unreadCount' => static::inPortal($user->unreadNotifications())->count(),
             'counts' => collect(['all', 'unread', 'read', 'important'])
                 ->mapWithKeys(fn ($key) => [$key => $this->filtered($user, $key)->count()]),
         ]);
@@ -41,7 +42,7 @@ class NotificationController extends Controller
 
     private function filtered($user, string $filter)
     {
-        return $user->notifications()
+        return static::inPortal($user->notifications())
             ->when($filter === 'unread', fn ($q) => $q->whereNull('read_at'))
             ->when($filter === 'read', fn ($q) => $q->whereNotNull('read_at'))
             ->when($filter === 'important', fn ($q) => $q->where('data->important', true));
@@ -60,7 +61,7 @@ class NotificationController extends Controller
      */
     public function open(Request $request, string $notification): RedirectResponse
     {
-        $notification = $request->user()->notifications()->findOrFail($notification);
+        $notification = static::inPortal($request->user()->notifications())->findOrFail($notification);
         $notification->markAsRead();
 
         $url = $notification->data['url'] ?? null;
@@ -73,20 +74,32 @@ class NotificationController extends Controller
 
     public function markAsRead(Request $request, string $notification): JsonResponse|RedirectResponse
     {
-        $request->user()->notifications()->findOrFail($notification)->markAsRead();
+        static::inPortal($request->user()->notifications())->findOrFail($notification)->markAsRead();
 
         return $request->expectsJson()
-            ? response()->json(['unread_count' => $request->user()->unreadNotifications()->count()])
+            ? response()->json(['unread_count' => static::inPortal($request->user()->unreadNotifications())->count()])
             : back();
     }
 
     public function markAllAsRead(Request $request): JsonResponse|RedirectResponse
     {
-        $request->user()->unreadNotifications()->update(['read_at' => now()]);
+        static::inPortal($request->user()->unreadNotifications())->update(['read_at' => now()]);
 
         return $request->expectsJson()
             ? response()->json(['unread_count' => 0])
             : back()->with('status', 'Semua notifikasi telah ditandai sebagai dibaca.');
+    }
+
+    /**
+     * Notifikasi portal aktif saja: notifikasi Audit Khusus (Riksus) tidak tampil di portal Reguler dan sebaliknya.
+     * Kolom data berupa teks JSON (SQLite & PostgreSQL), sehingga dicocokkan sebagai teks; notifikasi lama
+     * tanpa penanda portal dianggap Reguler.
+     */
+    public static function inPortal($query)
+    {
+        $marker = '%"portal":"'.Portal::RIKSUS.'"%';
+
+        return Portal::isRiksus() ? $query->where('data', 'like', $marker) : $query->where('data', 'not like', $marker);
     }
 
     /**
@@ -95,8 +108,8 @@ class NotificationController extends Controller
     public static function feedPayload($user): array
     {
         return [
-            'unread_count' => $user->unreadNotifications()->count(),
-            'items' => AuditActivity::presentAll($user->notifications()->take(static::FEED_LIMIT)->get(), $user),
+            'unread_count' => static::inPortal($user->unreadNotifications())->count(),
+            'items' => AuditActivity::presentAll(static::inPortal($user->notifications())->take(static::FEED_LIMIT)->get(), $user),
         ];
     }
 }

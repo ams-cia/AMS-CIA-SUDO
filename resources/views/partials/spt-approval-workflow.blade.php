@@ -37,7 +37,7 @@
             <form method="POST" action="{{ $action }}" class="mt-4" data-confirm="{{ "Ajukan {$name} ini untuk persetujuan Penanggungjawab? Setelah diajukan, isinya tidak dapat diubah." }}">
                 @csrf @method('PATCH')
                 <input type="hidden" name="action" value="submit">
-                <button class="px-4 py-2 bg-citilinkDarkGreen hover:bg-[#004a40] text-white text-xs font-bold rounded-lg inline-flex items-center gap-2">
+                <button class="px-4 py-2 bg-citilinkDarkGreen hover:bg-[rgb(var(--ams-brand-deep2))] text-white text-xs font-bold rounded-lg inline-flex items-center gap-2">
                     <i class="fa-solid fa-paper-plane"></i> Ajukan untuk Persetujuan
                 </button>
             </form>

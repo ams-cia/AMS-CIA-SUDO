@@ -39,39 +39,33 @@
         </div>
     @endif
 
-    <div x-data="batlList()" class="space-y-6">
-        {{-- Ringkasan: klik kartu untuk menyaring tabel --}}
-        <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4" data-batl-stats>
-            <button type="button" @click="status = 'All'"
-                class="text-left bg-white rounded-xl shadow-sm border border-gray-100 border-t-4 border-t-citilinkDarkGreen p-4 hover:shadow-md transition"
-                :class="status === 'All' && 'ring-2 ring-citilinkGreen'">
-                <p class="text-3xl font-black text-citilinkDarkGreen">{{ $counts['total'] }}</p>
-                <p class="mt-1 text-[11px] font-bold uppercase tracking-wider text-gray-500"><i class="fa-solid fa-file-signature mr-1"></i> Total BATL</p>
-            </button>
+    <div x-data="batlList()" class="ams-aa3d ams-list3d space-y-6">
+        {{-- Ringkasan 3D: klik kartu untuk menyaring tabel (komponen x-list3d.*) --}}
+        @php
+            $batlTone = ['DRAFT' => 'aa-tone-slate', 'PENDING_APPROVAL' => 'aa-tone-amber', 'APPROVED' => 'aa-tone-green'];
+            $batlHint = ['DRAFT' => 'disusun Penyelia', 'PENDING_APPROVAL' => 'menunggu Penanggungjawab', 'APPROVED' => 'diterapkan ke MTL'];
+            $batlShare = fn ($value) => $counts['total'] ? (int) round($value / $counts['total'] * 100) : 0;
+        @endphp
+        <div class="grid grid-cols-2 lg:grid-cols-4 2xl:grid-cols-5 gap-4" data-batl-stats>
+            <x-list3d.kpi tone="aa-tone-brand" label="Total BATL" :value="$counts['total']" icon="fa-file-signature" hint="berita acara tercatat" :bar="$counts['total'] ? 100 : 0" bar-label="Semua"
+                x-on:click="status = 'All'" active="status === 'All'" />
             @foreach (['DRAFT' => $counts['draft'], 'PENDING_APPROVAL' => $counts['pending'], 'APPROVED' => $counts['approved']] as $key => $value)
-                <button type="button" @click="status = @js($key)"
-                    class="text-left bg-white rounded-xl shadow-sm border border-gray-100 border-t-4 {{ $statusMeta[$key]['top'] }} p-4 hover:shadow-md transition"
-                    :class="status === @js($key) && 'ring-2 ring-citilinkGreen'">
-                    <p class="text-3xl font-black {{ $statusMeta[$key]['text'] }}">{{ $value }}</p>
-                    <p class="mt-1 text-[11px] font-bold uppercase tracking-wider text-gray-500"><i class="fa-solid {{ $statusMeta[$key]['icon'] }} mr-1"></i> {{ $statusMeta[$key]['label'] }}</p>
-                </button>
+                <x-list3d.kpi :tone="$batlTone[$key]" :label="$statusMeta[$key]['label']" :value="$value" :icon="$statusMeta[$key]['icon']" :hint="$batlHint[$key]" :delay="$loop->iteration * 60"
+                    :bar="$batlShare($value)" x-on:click="status = '{{ $key }}'" active="status === '{{ $key }}'" />
             @endforeach
-            <div class="col-span-2 md:col-span-1 bg-gradient-to-br from-citilinkDarkGreen to-emerald-700 rounded-xl shadow-sm p-4 text-white" data-batl-rate>
-                <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-100">Rekomendasi Closed</p>
-                <p class="mt-1 text-3xl font-black">{{ $closedRate }}%</p>
-                <div class="mt-2 h-1.5 rounded-full bg-white/20 overflow-hidden">
-                    <div class="h-full rounded-full bg-citilinkGreen" style="width: {{ $closedRate }}%"></div>
-                </div>
-                <p class="mt-1.5 text-[10px] text-emerald-100">{{ $itemClosed }} dari {{ $itemTotal }} baris tindak lanjut di seluruh BATL</p>
-            </div>
+            <x-list3d.hero data-batl-rate title="Rekomendasi Closed" icon="fa-flag-checkered" :percent="$closedRate" spread-title="Sebaran Tindak Lanjut"
+                :spread="[['Closed', $itemClosed, 'bg-emerald-300'], ['In Progress', $allItems->where('status', 'In Progress')->count(), 'bg-amber-300'], ['Open', $allItems->where('status', 'Open')->count(), 'bg-sky-300']]">
+                <p class="text-sm font-black text-white leading-none">{{ $closedRate }}% Closed</p>
+                <p class="text-white/70">{{ $itemClosed }} dari {{ $itemTotal }} baris tindak lanjut di seluruh BATL</p>
+            </x-list3d.hero>
         </div>
 
-        <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+        <div class="aa-card overflow-hidden" style="animation-delay: 300ms">
             {{-- Panel filter --}}
-            <div class="p-4 border-b border-gray-100 bg-gray-50 space-y-3">
+            <div class="aa-table-head p-4 space-y-3.5">
                 <div class="flex flex-wrap items-center justify-between gap-3">
-                    <h3 class="font-bold text-gray-700 text-sm"><i class="fa-solid fa-file-signature mr-2 text-citilinkDarkGreen"></i> Daftar Berita Acara Tindak Lanjut</h3>
-                    <span class="text-xs text-gray-500">Menampilkan <strong class="text-gray-700" x-text="matches.length">{{ $counts['total'] }}</strong> dari {{ $counts['total'] }} BATL</span>
+                    <h3 class="font-bold text-gray-800 text-sm flex items-center gap-2.5"><span class="aa-icon aa-icon-sm aa-tone-brand"><i class="fa-solid fa-file-signature"></i></span> Daftar Berita Acara Tindak Lanjut</h3>
+                    <span class="px-2.5 py-1 rounded-full bg-white/80 border border-gray-200 text-[11px] font-semibold text-gray-600 shadow-sm"><i class="fa-solid fa-list-ol mr-1 text-citilinkDarkGreen"></i>Menampilkan <strong class="text-gray-700" x-text="matches.length">{{ $counts['total'] }}</strong> dari {{ $counts['total'] }} BATL</span>
                 </div>
                 <div class="flex flex-col lg:flex-row gap-3">
                     <div class="relative flex-1">
@@ -79,24 +73,25 @@
                         <input type="search" x-model="search" placeholder="Cari No. BATL, judul, auditee, SPT, atau laporan..." aria-label="Cari BATL"
                             class="w-full pl-8 border border-gray-200 rounded-lg text-xs py-2 focus:ring-1 focus:ring-citilinkGreen focus:border-citilinkGreen">
                     </div>
-                    <div class="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Filter status">
-                        @foreach (['All' => ['Semua', $counts['total']], 'DRAFT' => ['Draft', $counts['draft']], 'PENDING_APPROVAL' => ['Menunggu', $counts['pending']], 'APPROVED' => ['Disetujui', $counts['approved']]] as $key => [$label, $value])
-                            <button type="button" @click="status = @js($key)" role="tab" :aria-selected="status === @js($key)"
-                                class="px-3 py-1.5 rounded-lg text-[11px] font-bold border transition"
-                                :class="status === @js($key) ? 'bg-citilinkDarkGreen text-white border-citilinkDarkGreen' : 'bg-white text-gray-600 border-gray-200 hover:border-citilinkGreen'">
-                                {{ $label }} <span class="ml-1 opacity-70">{{ $value }}</span>
-                            </button>
-                        @endforeach
-                        <button type="button" @click="search = ''; status = 'All'" x-show="search || status !== 'All'" x-cloak
-                            class="px-3 py-1.5 bg-white border border-gray-200 hover:border-red-300 hover:text-red-600 text-gray-600 text-[11px] font-bold rounded-lg transition">
-                            <i class="fa-solid fa-xmark mr-1"></i> Reset
+                    <button type="button" @click="search = ''; status = 'All'" :disabled="!(search || status !== 'All')" title="Hapus pencarian & filter"
+                        class="lg:w-32 min-h-[2.5rem] inline-flex items-center justify-center px-4 bg-white border rounded-xl text-xs font-bold transition"
+                        :class="search || status !== 'All' ? 'border-gray-300 text-gray-700 hover:border-red-300 hover:text-red-600' : 'border-gray-200 text-gray-400 cursor-default'">
+                        <i class="fa-solid fa-xmark mr-1"></i> Reset
+                    </button>
+                </div>
+                <div class="aa-tabs-fill flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Filter status">
+                    @foreach (['All' => ['Semua', $counts['total']], 'DRAFT' => ['Draft', $counts['draft']], 'PENDING_APPROVAL' => ['Menunggu', $counts['pending']], 'APPROVED' => ['Disetujui', $counts['approved']]] as $key => [$label, $value])
+                        <button type="button" @click="status = @js($key)" role="tab" :aria-selected="status === @js($key)"
+                            class="px-3 py-1.5 rounded-lg text-[11px] font-bold border transition"
+                            :class="status === @js($key) ? 'bg-citilinkDarkGreen text-white border-citilinkDarkGreen' : 'bg-white text-gray-600 border-gray-200 hover:border-citilinkGreen'">
+                            {{ $label }} <span class="ml-1 opacity-70">{{ $value }}</span>
                         </button>
-                    </div>
+                    @endforeach
                 </div>
             </div>
 
             <div class="overflow-x-auto">
-                <table class="w-full text-left border-collapse">
+                <table class="aa-table w-full text-left border-collapse">
                     <thead>
                         <tr class="bg-gray-100/70 border-b border-gray-200 text-[11px] font-bold text-gray-600 uppercase tracking-wider">
                             <th class="py-3 px-4">No. BATL</th>
@@ -161,7 +156,7 @@
                                     @endif
                                 </td>
                                 <td class="py-3 px-4 align-top">
-                                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-bold whitespace-nowrap {{ $meta['badge'] }}">
+                                    <span class="aa-pill inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-bold whitespace-nowrap {{ $meta['badge'] }}">
                                         <span class="w-1.5 h-1.5 rounded-full {{ $meta['dot'] }}"></span> {{ $meta['label'] }}
                                     </span>
                                     @if ($batl->approved_at)
@@ -170,14 +165,14 @@
                                 </td>
                                 <td class="py-3 px-4 align-top text-center whitespace-nowrap">
                                     <div class="inline-flex items-center gap-1.5">
-                                        <a href="{{ route('batls.show', $batl) }}" class="inline-flex items-center gap-1 px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold rounded-lg transition text-[11px]">
-                                            <i class="fa-solid fa-eye text-blue-600"></i> Lihat
+                                        <a href="{{ route('batls.show', $batl) }}" class="aa-act aa-act-primary">
+                                            <i class="fa-solid fa-eye"></i> Lihat
                                         </a>
-                                        <a href="{{ route('batls.print', $batl) }}" target="_blank" title="Cetak / Save PDF" class="inline-flex items-center px-2.5 py-1.5 bg-white border border-gray-200 hover:border-citilinkGreen text-gray-700 rounded-lg transition text-[11px]">
+                                        <a href="{{ route('batls.print', $batl) }}" target="_blank" title="Cetak / Save PDF" class="aa-act">
                                             <i class="fa-solid fa-print"></i>
                                         </a>
                                         @if ($batl->canEdit(auth()->user()))
-                                            <a href="{{ route('batls.edit', $batl) }}" class="inline-flex items-center gap-1 px-3 py-1.5 bg-white border border-gray-200 hover:border-citilinkGreen text-gray-700 font-semibold rounded-lg transition text-[11px]">
+                                            <a href="{{ route('batls.edit', $batl) }}" class="aa-act">
                                                 <i class="fa-solid fa-pen"></i> Edit
                                             </a>
                                         @endif
@@ -185,7 +180,7 @@
                                             <form method="POST" action="{{ route('batls.destroy', $batl) }}" class="inline" data-confirm="{{ "Hapus BATL {$batl->nomor_batl}?" }}">
                                                 @csrf
                                                 @method('DELETE')
-                                                <button type="submit" class="inline-flex items-center gap-1 px-3 py-1.5 bg-white border border-red-200 hover:bg-red-50 text-red-600 font-semibold rounded-lg transition text-[11px]">
+                                                <button type="submit" class="aa-act aa-act-danger">
                                                     <i class="fa-solid fa-trash-can"></i> Hapus
                                                 </button>
                                             </form>

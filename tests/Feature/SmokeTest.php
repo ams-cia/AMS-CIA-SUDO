@@ -9,6 +9,7 @@ use App\Models\AuditProcedure;
 use App\Models\Batl;
 use App\Models\Department;
 use App\Models\Directorate;
+use App\Models\Exsum;
 use App\Models\Finding;
 use App\Models\Lhp;
 use App\Models\Recommendation;
@@ -39,7 +40,9 @@ class SmokeTest extends TestCase
     private const SKIPPED = ['logout', 'verification.verify', 'password.reset', 'storage.local', 'notifications.open'];
 
     /** Rute yang wajar menjawab 404 pada data contoh (user tanpa foto profil, kertas kerja tanpa lampiran). */
-    private const MAY_BE_MISSING = ['users.photo', 'lhps.images.show', 'lhps.surat-kuasa', 'spt.signed', 'audit-programs.signed', 'lhps.signed'];
+    private const MAY_BE_MISSING = ['users.photo', 'lhps.images.show', 'lhps.surat-kuasa', 'spt.signed', 'audit-programs.signed', 'lhps.signed', 'exsums.signed',
+        // Buat EXSUM memerlukan ?lhp= (dibuka dari panel EXSUM di menu Laporan Audit)
+        'exsums.create'];
 
     protected function setUp(): void
     {
@@ -132,6 +135,10 @@ class SmokeTest extends TestCase
                 'revision' => 1, 'file_path' => 'audit-documents/revisi.pdf', 'file_name' => 'revisi.pdf', 'file_size' => 3, 'saved_by' => $admin->id, 'saved_at' => now(),
             ])->id,
             'lhp' => Lhp::firstOrFail()->id,
+            'exsum' => Exsum::create([
+                'lhp_id' => Lhp::firstOrFail()->id, 'spt_id' => Lhp::firstOrFail()->spt_id, 'nomor' => 'CITILINK/JKTDA/SUM-900/2026',
+                'tanggal' => now(), 'perihal' => 'EXSUM Contoh', 'status' => 'DRAFT', 'lesson_learned' => 'Pelajaran contoh.',
+            ])->id,
             'file' => 'contoh.png',
             'batl' => Batl::create([
                 'nomor_batl' => 'BATL/IA/2026/001', 'tanggal_batl' => now(), 'spt_id' => Lhp::firstOrFail()->spt_id, 'judul_batl' => 'BATL Contoh',

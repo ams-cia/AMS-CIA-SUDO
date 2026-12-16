@@ -146,13 +146,15 @@ class AuditAccessTest extends TestCase
             $sources = collect($this->actingAs($user)->get(route('documents.index'))->viewData('documents'))
                 ->whereIn('source', ['Kertas Kerja Pemeriksaan', 'Daftar Temuan Sementara', 'Reports (LHP)'])->count();
             $reports = collect(['findings', 'high-risk', 'overdue'])->sum(fn ($key) => count($this->actingAs($user)->get(route('reports.show', [$key, 'year' => 2026]))->viewData('report')['sections'][0]['rows']));
-            $overdue = $this->actingAs($user)->get(route('dashboard'))->viewData('overdueList')->count();
+            // Dashboard: daftar overdue & angka temuan hanya dari SPT user
+            $dashboard = $this->actingAs($user)->get(route('dashboard'));
+            $overdue = [$dashboard->viewData('overdueList')->count(), $dashboard->viewData('totalFindings')];
 
             return [$groups, $sources, $reports, $overdue];
         };
         $this->travelTo('2026-06-15 09:00:00');
         foreach ($this->outsiders as $label => $user) {
-            $this->assertSame([[], 0, 0, 0], $leaks($user), $label);
+            $this->assertSame([[], 0, 0, [0, 0]], $leaks($user), $label);
             $this->actingAs($user)->get(route('documents.open', $report))->assertForbidden();
             $this->actingAs($user)->get(route('documents.download', $attachment))->assertForbidden();
             $this->actingAs($user)->get(route('documents.open', $general))->assertOk();
@@ -165,7 +167,7 @@ class AuditAccessTest extends TestCase
         foreach ([$this->team['anggota'], $this->superAdmin()] as $user) {
             [$groups, $sources, $reports, $overdue] = $leaks($user);
             $this->assertSame(['document', 'finding', 'lhp', 'pka', 'wp'], $groups);
-            $this->assertSame([3, 3, 1], [$sources, $reports, $overdue]);
+            $this->assertSame([3, 3, [1, 1]], [$sources, $reports, $overdue]);
             $this->actingAs($user)->get(route('documents.open', $report))->assertOk();
             $this->actingAs($user)->get(route('documents.download', $attachment))->assertOk();
         }

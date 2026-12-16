@@ -7,6 +7,14 @@ document.addEventListener('DOMContentLoaded', function () {
     const clearSearchBtn = document.getElementById('clearSearchBtn');
 
     const searchableItems = [
+    @if ($isRiksus ?? false)
+        // Portal Audit Khusus (Riksus): pintasan menu hanya Dashboard, IOC, SPT, KKP, Laporan Audit
+        { title: 'Dashboard Audit Khusus', category: 'Audit Khusus', desc: 'Ringkasan SPT, KKP, dan Laporan Audit Khusus', icon: 'fa-house', color: 'text-red-700 bg-red-100', url: '{{ route("riksus.dashboard") }}', keywords: ['dashboard', 'beranda', 'riksus', 'audit khusus'] },
+        { title: 'IOC (Inter-Office Correspondence)', category: 'Audit Khusus', desc: 'Awal proses Audit Khusus', icon: 'fa-envelope-open-text', color: 'text-red-700 bg-red-100', url: '{{ route("riksus.ioc.index") }}', keywords: ['ioc', 'inter office', 'korespondensi', 'memo'] },
+        { title: 'Surat Perintah Tugas (SPT)', category: 'Audit Khusus', desc: 'SPT Pemeriksaan Khusus', icon: 'fa-file-signature', color: 'text-red-700 bg-red-100', url: '{{ route("spt.index") }}', keywords: ['spt', 'surat perintah tugas', 'penugasan', 'surat tugas'] },
+        { title: 'Kertas Kerja Pemeriksaan (KKP)', category: 'Audit Khusus', desc: 'Kertas kerja pemeriksaan khusus', icon: 'fa-folder-open', color: 'text-red-700 bg-red-100', url: '{{ route("working-papers.index") }}', keywords: ['kkp', 'kertas kerja', 'working paper', 'temuan'] },
+        { title: 'Laporan Audit', category: 'Audit Khusus', desc: 'Laporan hasil pemeriksaan khusus', icon: 'fa-file-contract', color: 'text-red-700 bg-red-100', url: '{{ route("lhps.index") }}', keywords: ['lhp', 'laporan', 'laporan audit', 'report'] },
+    @else
         // 1. Dashboard & Core
         {
             title: 'Dashboard System Audit',
@@ -226,6 +234,7 @@ document.addEventListener('DOMContentLoaded', function () {
             keywords: ['role', 'hak akses', 'permission', 'backend', 'akses']
         },
         @endcan
+    @endif
     ];
 
     let searchDebounce = null;
@@ -435,6 +444,21 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 
     if (overlay) overlay.addEventListener('click', closeAll);
+
+    // Klik di luar panel Notifikasi / menu profil menutupnya. Overlay di atas tidak cukup:
+    // header memakai backdrop-filter sehingga overlay "fixed" hanya selebar header.
+    // Fase capture dipakai agar tetap jalan walau elemen halaman memanggil stopPropagation.
+    document.addEventListener('pointerdown', function (e) {
+        const openDropdowns = [notifDropdown, userDropdown].filter(d => d && d.classList.contains('active'));
+        if (!openDropdowns.length) return;
+        const inside = [notifDropdown, notifBtn, userDropdown, userBtn].some(el => el && el.contains(e.target));
+        if (!inside) closeAll();
+    }, true);
+
+    // Klik ke dalam iframe (pratinjau dokumen) tidak mengirim event ke halaman; window kehilangan fokus.
+    window.addEventListener('blur', function () {
+        if (document.activeElement && document.activeElement.tagName === 'IFRAME') closeAll();
+    });
 
     document.addEventListener('click', function (e) {
         if (searchInput && !searchInput.contains(e.target) && searchDropdown && !searchDropdown.contains(e.target)) {

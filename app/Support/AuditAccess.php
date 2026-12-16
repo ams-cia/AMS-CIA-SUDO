@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\AuditEngagement;
 use App\Models\AuditProcedure;
+use App\Models\Exsum;
 use App\Models\Finding;
 use App\Models\Lhp;
 use App\Models\Spt;
@@ -28,6 +29,7 @@ class AuditAccess
         'working-papers' => WorkingPaper::class,
         'findings' => Finding::class,
         'lhps' => Lhp::class,
+        'exsums' => Exsum::class,
     ];
 
     public static function seesAll(User $user): bool

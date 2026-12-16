@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Riksus\LoginController as RiksusLoginController;
 use App\Models\User;
+use App\Support\Portal;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -34,6 +36,9 @@ class MicrosoftLoginController extends Controller
 
     public function callback(Request $request): RedirectResponse
     {
+        // Login dimulai dari halaman login Audit Khusus (Riksus)?
+        $this->riksus = $request->session()->pull(Portal::LOGIN_INTENT_KEY) === Portal::RIKSUS;
+
         // User menekan Batal / menolak izin di halaman Microsoft
         if ($request->filled('error')) {
             return $this->failed('Login Microsoft dibatalkan.');
@@ -64,16 +69,33 @@ class MicrosoftLoginController extends Controller
             return $this->failed('Akun Anda dinonaktifkan. Hubungi Super Admin.');
         }
 
+        if ($this->riksus && ! Portal::canAccess($user)) {
+            return $this->failed(RiksusLoginController::DENIED);
+        }
+
         $user->forceFill(['microsoft_id' => $account->getId(), 'last_login' => now()])->saveQuietly();
 
         Auth::login($user);
         $request->session()->regenerate();
 
+        if ($this->riksus) {
+            Portal::enter();
+
+            return redirect()->route('riksus.dashboard');
+        }
+
+        Portal::leave();
+
         return redirect()->intended(route('dashboard', absolute: false));
     }
 
+    /** Login dari halaman Audit Khusus: kegagalan dikembalikan ke halaman login Riksus. */
+    private bool $riksus = false;
+
     private function failed(string $message): RedirectResponse
     {
-        return redirect()->route('login')->withErrors(['microsoft' => $message]);
+        return $this->riksus
+            ? redirect()->route('riksus.login')->withErrors(['riksus' => $message])
+            : redirect()->route('login')->withErrors(['microsoft' => $message]);
     }
 }

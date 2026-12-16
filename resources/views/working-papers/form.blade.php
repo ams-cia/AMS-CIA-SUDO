@@ -198,6 +198,21 @@
                             </div>
 
                             <!-- Dari Audit Program: Sasaran, Tujuan, Ruang Lingkup, Identifikasi Resiko, Teknik (hanya-baca) -->
+                            @if (\App\Support\Portal::isRiksus())
+                                {{-- Audit Khusus (Riksus) tanpa Audit Program: Sasaran s.d. Teknik diisi langsung di KKP --}}
+                                <div class="rounded-lg border border-emerald-100 bg-emerald-50/60 p-4 space-y-3" data-program-panel>
+                                    <p class="text-[11px] font-bold uppercase tracking-wider text-citilinkDarkGreen"><i class="fa-solid fa-list-check mr-1.5"></i> Sasaran &amp; Ruang Lingkup Pemeriksaan Khusus</p>
+                                    <p class="text-[10px] text-gray-500 -mt-2">Audit Khusus tidak memakai Audit Program: isi langsung di sini.</p>
+                                    @foreach (WorkingPaper::PROGRAM_FIELDS as $field => $label)
+                                        <div>
+                                            <label for="program-{{ $field }}" class="block text-xs font-semibold text-gray-700 mb-1">{{ $label }}</label>
+                                            <textarea id="program-{{ $field }}" name="{{ $field }}" rows="{{ $field === 'sasaran_pemeriksaan' ? 2 : 3 }}" @disabled($viewOnly)
+                                                class="{{ $textareaClass }}">{{ old($field, RichText::plain($paper->{$field})) }}</textarea>
+                                            <x-input-error :messages="$errors->get($field)" class="mt-1" />
+                                        </div>
+                                    @endforeach
+                                </div>
+                            @else
                             <div class="rounded-lg border border-emerald-100 bg-emerald-50/60 p-4" data-program-panel>
                                 <p class="text-[11px] font-bold uppercase tracking-wider text-citilinkDarkGreen mb-1"><i class="fa-solid fa-list-check mr-1.5"></i> Informasi Audit Program</p>
                                 <p class="text-[10px] text-gray-500 mb-3">
@@ -217,6 +232,7 @@
                                 </template>
                                 <p x-show="!current.programs.length" class="mt-2 text-xs text-amber-700"><i class="fa-solid fa-triangle-exclamation mr-1"></i> Belum ada prosedur Audit Program untuk engagement ini. Sasaran, Tujuan, Ruang Lingkup, Identifikasi Resiko, dan Teknik akan terisi setelah Audit Program dibuat.</p>
                             </div>
+                            @endif
                         </div>
                     </template>
                 </div>

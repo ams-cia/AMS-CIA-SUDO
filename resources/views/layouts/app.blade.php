@@ -3,15 +3,17 @@
     $userPreferences = Auth::user()?->preferenceSettings() ?? \App\Models\User::DEFAULT_PREFERENCES;
     // Backend Super Admin (rute backend.*): sidebar & judul header berbeda dari front end
     $isBackend = request()->routeIs('backend.*');
+    // Portal Audit Khusus (Riksus): tema merah (html.portal-riksus, app.css) & menu ringkas
+    $isRiksus = \App\Support\Portal::isRiksus();
 @endphp
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" data-theme="{{ $userPreferences['theme'] }}">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" data-theme="{{ $userPreferences['theme'] }}" @class(['portal-riksus' => $isRiksus])>
 
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
 
-    <title>{{ config('app.name', 'AMS Citilink') }}</title>
+    <title>{{ config('app.name', 'AMS Citilink') }}{{ $isRiksus ? ' - Audit Khusus' : '' }}</title>
 
     @include('layouts.partials.head')
 </head>

@@ -28,6 +28,9 @@
         @endphp
         @if ($isBackend)
             @include('layouts.partials.backend-nav')
+        @elseif ($isRiksus)
+            {{-- Portal Audit Khusus (Riksus): menu ringkas --}}
+            @include('layouts.partials.riksus-nav')
         @else
         <a href="{{ route('dashboard') }}"
             title="Dashboard" data-sb-link class="flex items-center gap-3 px-3.5 py-2.5 rounded-lg {{ request()->routeIs('dashboard') ? 'bg-white/15 text-white font-bold' : 'hover:bg-white/5 text-gray-300' }} text-sm transition">
@@ -83,10 +86,6 @@
             title="Laporan Audit" data-sb-link class="flex items-center gap-3 px-3.5 py-2.5 rounded-lg {{ request()->routeIs('lhps.*') ? 'bg-white/15 text-white font-bold' : 'hover:bg-white/5 text-gray-300' }} text-sm transition">
             <i class="fa-solid fa-file-contract w-5 text-center"></i> <span class="sb-label">Laporan Audit</span> {!! $pendingBadge('lhp') !!}
         </a>
-        <a href="{{ route('audit-bank.index') }}"
-            title="Audit Bank" data-sb-link class="flex items-center gap-3 px-3.5 py-2.5 rounded-lg {{ request()->routeIs('audit-bank.*') ? 'bg-white/15 text-white font-bold' : 'hover:bg-white/5 text-gray-300' }} text-sm transition">
-            <i class="fa-solid fa-building-columns w-5 text-center"></i> <span class="sb-label">Audit Bank</span>
-        </a>
         <a href="{{ route('recommendations.index') }}"
             title="Recommendations" data-sb-link class="flex items-center gap-3 px-3.5 py-2.5 rounded-lg {{ request()->routeIs('recommendations.*') ? 'bg-white/15 text-white font-bold' : 'hover:bg-white/5 text-gray-300' }} text-sm transition">
             <i class="fa-regular fa-lightbulb w-5 text-center"></i> <span class="sb-label">Recommendations</span>
@@ -99,26 +98,41 @@
             title="BATL" data-sb-link class="flex items-center gap-3 px-3.5 py-2.5 rounded-lg {{ request()->routeIs('batls.*') ? 'bg-white/15 text-white font-bold' : 'hover:bg-white/5 text-gray-300' }} text-sm transition">
             <i class="fa-solid fa-file-signature w-5 text-center"></i> <span class="sb-label">BATL</span> {!! $pendingBadge('batl') !!}
         </a>
-        <a href="{{ route('documents.index') }}"
-            title="Documents" data-sb-link class="flex items-center gap-3 px-3.5 py-2.5 rounded-lg {{ request()->routeIs('documents.*') ? 'bg-white/15 text-white font-bold' : 'hover:bg-white/5 text-gray-300' }} text-sm transition">
-            <i class="fa-regular fa-file-lines w-5 text-center"></i> <span class="sb-label">Documents</span>
-        </a>
-        <a href="{{ route('reports.index') }}"
-            title="Reports" data-sb-link class="flex items-center gap-3 px-3.5 py-2.5 rounded-lg {{ request()->routeIs('reports.*') ? 'bg-white/15 text-white font-bold' : 'hover:bg-white/5 text-gray-300' }} text-sm transition">
-            <i class="fa-solid fa-chart-pie w-5 text-center"></i> <span class="sb-label">Reports</span>
-        </a>
-        <a href="{{ route('notifications.index') }}"
-            title="Notifications" data-sb-link class="flex items-center gap-3 px-3.5 py-2.5 rounded-lg {{ request()->routeIs('notifications.*') ? 'bg-white/15 text-white font-bold' : 'hover:bg-white/5 text-gray-300' }} text-sm transition justify-between">
-            <div class="flex items-center gap-3"><i class="fa-regular fa-bell w-5 text-center"></i> <span class="sb-label">Notifications</span>
-            </div>
-            <span id="sidebarNotifBadge" @if (empty($headerNotifications['unread_count'])) style="display: none" @endif
-                class="bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full">{{ ($headerNotifications['unread_count'] ?? 0) > 99 ? '99+' : ($headerNotifications['unread_count'] ?? 0) }}</span>
-        </a>
-
-        <a href="{{ route('calendar.index') }}"
-            title="Kalender Kerja" data-sb-link class="flex items-center gap-3 px-3.5 py-2.5 rounded-lg {{ request()->routeIs('calendar.*', 'workdays.*') ? 'bg-white/15 text-white font-bold' : 'hover:bg-white/5 text-gray-300' }} text-sm transition">
-            <i class="fa-solid fa-calendar-days w-5 text-center"></i> <span class="sb-label">Kalender Kerja</span>
-        </a>
+        {{-- Bagian: Arsip & Engagement --}}
+        <div class="mt-4 pt-3 border-t border-white/10 space-y-0.5">
+            <p class="sb-label text-[10px] uppercase text-gray-400 font-semibold px-3 mb-2 tracking-wider">Arsip &amp; Engagement</p>
+            <a href="{{ route('audit-bank.index') }}"
+                title="Audit Bank" data-sb-link class="flex items-center gap-3 px-3.5 py-2.5 rounded-lg {{ request()->routeIs('audit-bank.*') ? 'bg-white/15 text-white font-bold' : 'hover:bg-white/5 text-gray-300' }} text-sm transition">
+                <i class="fa-solid fa-building-columns w-5 text-center"></i> <span class="sb-label">Audit Bank</span>
+            </a>
+            <a href="{{ route('audit-engagements.index') }}"
+                title="Audit Engagement" data-sb-link class="flex items-center gap-3 px-3.5 py-2.5 rounded-lg {{ request()->routeIs('audit-engagements.*') ? 'bg-white/15 text-white font-bold' : 'hover:bg-white/5 text-gray-300' }} text-sm transition">
+                <i class="fa-solid fa-handshake w-5 text-center"></i> <span class="sb-label">Audit Engagement</span>
+            </a>
+        </div>
+        {{-- Bagian: Alat Kerja --}}
+        <div class="mt-4 pt-3 border-t border-white/10 space-y-0.5">
+            <p class="sb-label text-[10px] uppercase text-gray-400 font-semibold px-3 mb-2 tracking-wider">Alat Kerja</p>
+            <a href="{{ route('documents.index') }}"
+                title="Documents" data-sb-link class="flex items-center gap-3 px-3.5 py-2.5 rounded-lg {{ request()->routeIs('documents.*') ? 'bg-white/15 text-white font-bold' : 'hover:bg-white/5 text-gray-300' }} text-sm transition">
+                <i class="fa-regular fa-file-lines w-5 text-center"></i> <span class="sb-label">Documents</span>
+            </a>
+            <a href="{{ route('reports.index') }}"
+                title="Reports" data-sb-link class="flex items-center gap-3 px-3.5 py-2.5 rounded-lg {{ request()->routeIs('reports.*') ? 'bg-white/15 text-white font-bold' : 'hover:bg-white/5 text-gray-300' }} text-sm transition">
+                <i class="fa-solid fa-chart-pie w-5 text-center"></i> <span class="sb-label">Reports</span>
+            </a>
+            <a href="{{ route('calendar.index') }}"
+                title="Kalender Kerja" data-sb-link class="flex items-center gap-3 px-3.5 py-2.5 rounded-lg {{ request()->routeIs('calendar.*', 'workdays.*') ? 'bg-white/15 text-white font-bold' : 'hover:bg-white/5 text-gray-300' }} text-sm transition">
+                <i class="fa-solid fa-calendar-days w-5 text-center"></i> <span class="sb-label">Kalender Kerja</span>
+            </a>
+            <a href="{{ route('notifications.index') }}"
+                title="Notifications" data-sb-link class="flex items-center gap-3 px-3.5 py-2.5 rounded-lg {{ request()->routeIs('notifications.*') ? 'bg-white/15 text-white font-bold' : 'hover:bg-white/5 text-gray-300' }} text-sm transition justify-between">
+                <div class="flex items-center gap-3"><i class="fa-regular fa-bell w-5 text-center"></i> <span class="sb-label">Notifications</span>
+                </div>
+                <span id="sidebarNotifBadge" @if (empty($headerNotifications['unread_count'])) style="display: none" @endif
+                    class="bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full">{{ ($headerNotifications['unread_count'] ?? 0) > 99 ? '99+' : ($headerNotifications['unread_count'] ?? 0) }}</span>
+            </a>
+        </div>
 
         @if (Auth::user()?->isAdministrator())
         <div class="mt-6 pt-4 border-t border-white/10">
@@ -144,13 +158,6 @@
         </div>
         @endif
 
-        {{-- Audit Engagement dipisah dengan sekat sebagai menu paling bawah --}}
-        <div class="mt-6 pt-4 border-t border-white/10">
-            <a href="{{ route('audit-engagements.index') }}"
-                title="Audit Engagement" data-sb-link class="flex items-center gap-3 px-3.5 py-2.5 rounded-lg {{ request()->routeIs('audit-engagements.*') ? 'bg-white/15 text-white font-bold' : 'hover:bg-white/5 text-gray-300' }} text-sm transition">
-                <i class="fa-solid fa-handshake w-5 text-center"></i> <span class="sb-label">Audit Engagement</span>
-            </a>
-        </div>
         @endif
     </nav>
 

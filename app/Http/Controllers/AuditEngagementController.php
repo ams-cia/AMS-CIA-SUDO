@@ -203,6 +203,9 @@ class AuditEngagementController extends Controller
             'findingStats' => $findings,
             'procedureStats' => $procedureStats,
             'paperStats' => $paperStats,
+            // EXSUM hanya PKPT (null = jenis audit ini melewati tahap EXSUM)
+            'exsumApplies' => \App\Models\Exsum::appliesToSpt($spt),
+            'exsum' => $spt && \App\Models\Exsum::ready() ? \App\Models\Exsum::where('spt_id', $spt->id)->first() : null,
         ]);
     }
 }

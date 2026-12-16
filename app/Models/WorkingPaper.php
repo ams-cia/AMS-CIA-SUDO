@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToPortal;
 use App\Models\Concerns\RestrictedToSpt;
 use App\Models\Concerns\SyncsEngagementStage;
 use App\Support\RichText;
@@ -15,6 +16,7 @@ use Illuminate\Support\Collection;
  */
 class WorkingPaper extends Model
 {
+    use BelongsToPortal;
     use RestrictedToSpt;
     use SyncsEngagementStage;
 
@@ -151,7 +153,8 @@ class WorkingPaper extends Model
     public static function nextCode(int $year): string
     {
         $prefix = "KKP-{$year}-";
-        $numbers = static::where('wp_code', 'like', $prefix.'%')->pluck('wp_code')
+        // Urutan nomor bersama seluruh portal (Reguler & Audit Khusus): kode unik di tabel
+        $numbers = static::withoutGlobalScope(self::PORTAL_SCOPE)->where('wp_code', 'like', $prefix.'%')->pluck('wp_code')
             ->merge(AuditProcedure::where('working_paper_code', 'like', $prefix.'%')->pluck('working_paper_code'))
             ->map(fn ($code) => (int) substr($code, strlen($prefix)));
 
@@ -202,7 +205,7 @@ class WorkingPaper extends Model
     public static function canCreateFor(AuditEngagement $engagement, User $user): bool
     {
         return static::isCreatorFor($engagement, $user)
-            && $engagement->auditProgramCompleted()
+            && $engagement->readyForKkp()
             && ! $engagement->workingPapers()->exists();
     }
 

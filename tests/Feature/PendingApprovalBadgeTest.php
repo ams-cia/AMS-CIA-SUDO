@@ -6,6 +6,7 @@ use App\Models\AuditEngagement;
 use App\Models\AuditProcedure;
 use App\Models\Batl;
 use App\Models\Department;
+use App\Models\Exsum;
 use App\Models\Lhp;
 use App\Models\Spt;
 use App\Models\User;
@@ -64,11 +65,14 @@ class PendingApprovalBadgeTest extends TestCase
         // Badge tampil di sidebar user yang bersangkutan
         $this->actingAs($pj)->get(route('dashboard'))->assertOk()
             ->assertSee('data-pending-badge="spt"', false)->assertSee('data-pending-badge="lhp"', false)
-            ->assertSee('1 LHP menunggu persetujuan Anda')->assertDontSee('data-pending-badge="dts"', false);
+            ->assertSee('1 LHP / EXSUM menunggu persetujuan Anda')->assertDontSee('data-pending-badge="dts"', false);
         $this->actingAs($anggota)->get(route('dashboard'))->assertOk()->assertDontSee('data-pending-badge', false);
 
         // Setelah disetujui, hitungan langsung berkurang (cache dibuang saat data berubah)
+        // LHP PKPT disetujui → kini menunggu EXSUM dari Penanggungjawab; setelah EXSUM Final, hitungan habis
         $lhp->update(['status' => 'APPROVED']);
+        $this->assertSame(1, PendingApprovals::for($pj)['lhp']);
+        Exsum::create(['lhp_id' => $lhp->id, 'spt_id' => $spt->id, 'nomor' => 'SUM-T', 'tanggal' => '2026-06-05', 'perihal' => 'LHP', 'status' => 'FINAL']);
         $this->assertSame(0, PendingApprovals::for($pj)['lhp']);
     }
 }

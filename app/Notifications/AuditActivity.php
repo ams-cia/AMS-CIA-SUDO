@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Support\Portal;
 use App\Models\User;
 use App\Support\AuditAccess;
 use Illuminate\Bus\Queueable;
@@ -84,6 +85,8 @@ class AuditActivity extends Notification
             'url' => $this->url,
             'important' => $this->important,
             'actor' => auth()->user()?->name,
+            // Portal asal (Audit Reguler / Audit Khusus-Riksus): notifikasi hanya tampil di portalnya
+            'portal' => Portal::forNew(),
         ];
     }
 

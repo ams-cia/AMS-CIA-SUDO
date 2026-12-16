@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToPortal;
 use App\Models\Concerns\RestrictedToSpt;
 use App\Models\Concerns\SptApprovalDocument;
 use App\Models\Concerns\SyncsEngagementStage;
@@ -11,6 +12,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Collection;
 
 /**
@@ -19,6 +21,7 @@ use Illuminate\Support\Collection;
  */
 class Lhp extends Model
 {
+    use BelongsToPortal;
     use SptApprovalDocument;
     use RestrictedToSpt;
     use SyncsEngagementStage;
@@ -133,6 +136,12 @@ class Lhp extends Model
         $intro = array_values(array_filter(array_map(fn ($html) => trim(RichText::text($html)), $matches[1])));
 
         return [...$intro, ...$this->uraianFindings()->values()->map(fn (Finding $finding, int $index) => ($index + 1).'. '.$finding->title)->all()];
+    }
+
+    /** Executive Summary Laporan ini (hanya PKPT; lihat Exsum::appliesTo). */
+    public function exsum(): HasOne
+    {
+        return $this->hasOne(Exsum::class);
     }
 
     /** Isian bebas Matriks Tindak Lanjut (Temuan & Rekomendasi per temuan DTS). */
@@ -395,10 +404,11 @@ class Lhp extends Model
     public static function nextNumber(): string
     {
         $year = date('Y');
-        $number = static::whereYear('created_at', $year)->count();
+        // Urutan nomor bersama seluruh portal (Reguler & Audit Khusus): nomor_lhp unik di tabel
+        $number = static::withoutGlobalScope(self::PORTAL_SCOPE)->whereYear('created_at', $year)->count();
         do {
             $code = sprintf('CITILINK/JKTDAQG/LHP-%03d/%s', ++$number, $year);
-        } while (static::where('nomor_lhp', $code)->exists());
+        } while (static::withoutGlobalScope(self::PORTAL_SCOPE)->where('nomor_lhp', $code)->exists());
 
         return $code;
     }

@@ -60,6 +60,20 @@ window.amsPager = function (perPage = TABLE_PER_PAGE) {
     };
 };
 
+// Kunci baris untuk $watch di <x-table-pager>: Alpine membandingkan nilai lewat JSON.stringify,
+// padahal baris hasil render server berupa elemen DOM (bisa melingkar lewat _x_dataStack).
+// Elemen diganti nomor tetap; data biasa (objek/array) dikembalikan apa adanya.
+const pagerRowKeys = new WeakMap();
+let pagerRowSeq = 0;
+window.amsPagerKeys = function (items) {
+    return Array.from(items || [], (item) => {
+        if (!(item instanceof Element)) return item;
+        if (!pagerRowKeys.has(item)) pagerRowKeys.set(item, ++pagerRowSeq);
+
+        return pagerRowKeys.get(item);
+    });
+};
+
 // Tabel yang barisnya dirender server (Blade): baris di dalam [data-pager-rows] disembunyikan
 // atau ditampilkan sesuai pencarian dan halaman aktif. Baris [data-pager-skip] (mis. pesan kosong) diabaikan.
 window.amsRowTable = function () {

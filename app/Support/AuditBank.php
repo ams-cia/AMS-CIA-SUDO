@@ -8,6 +8,7 @@ use App\Models\BankDocument;
 use App\Models\BankDocumentCategory;
 use App\Models\BankDocumentVersion;
 use App\Models\Batl;
+use App\Models\Exsum;
 use App\Models\Finding;
 use App\Models\Lhp;
 use App\Models\Spt;
@@ -162,7 +163,7 @@ class AuditBank
     /**
      * Dokumen audit tiap SPT diambil langsung dari menu asalnya (tidak diunggah ulang):
      * KKP (Kertas Kerja Pemeriksaan engagement SPT), DTS (temuan), LHP & Exsum (menu Laporan Audit — Executive
-     * Summary diselesaikan bersama LHP yang sudah disetujui), MTL (menu Follow Up: temuan yang memiliki rekomendasi), BATL.
+     * Summary PKPT disusun Penanggungjawab setelah LHP disetujui), MTL (menu Follow Up: temuan yang memiliki rekomendasi), BATL.
      *
      * @param  iterable<int>  $sptIds
      * @return array<int, array<string, array<int, array{code:string,title:string,status:string,date:?string,url:string,print:?string}>>>
@@ -218,9 +219,14 @@ class AuditBank
                 'date' => $date($l->tanggal_lhp), 'url' => route('lhps.show', $l), 'print' => route('lhps.print', $l),
             ];
             $result[(int) $l->spt_id]['LHP'][] = $item;
-            if (in_array($l->status, ['APPROVED', 'FINAL'], true)) {
-                $result[(int) $l->spt_id]['EXSUM'][] = ['title' => 'Executive Summary — '.$l->judul_lhp] + $item;
-            }
+        }
+
+        // EXSUM (hanya PKPT): dokumen Executive Summary dari menu Laporan Audit
+        foreach ((Exsum::ready() ? Exsum::whereIn('spt_id', $sptIds)->orderBy('id')->get(['id', 'nomor', 'perihal', 'status', 'tanggal', 'spt_id', 'signed_file_path']) : collect()) as $x) {
+            $result[(int) $x->spt_id]['EXSUM'][] = [
+                'code' => (string) $x->nomor, 'title' => 'Executive Summary — '.$x->perihal, 'status' => $x->statusMeta()['label'],
+                'date' => $date($x->tanggal), 'url' => route('exsums.show', $x), 'print' => route('exsums.print', $x),
+            ];
         }
 
         foreach (Batl::whereIn('spt_id', $sptIds)->orderBy('id')->get(['id', 'nomor_batl', 'judul_batl', 'status', 'tanggal_batl', 'spt_id']) as $b) {

@@ -6,7 +6,7 @@
 
 @php $total = "({$items}).length"; @endphp
 
-<div x-show="{{ $total }} > 0" x-cloak x-init="$watch('{{ $items }}', () => pager.page = 1)"
+<div x-show="{{ $total }} > 0" x-cloak x-init="$watch('window.amsPagerKeys({{ $items }})', () => pager.page = 1)"
     {{ $attributes->merge(['class' => 'flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-gray-100 bg-white text-xs text-gray-500']) }}>
     <p>
         Menampilkan <span class="font-semibold text-gray-700 tabular-nums" x-text="pager.from({{ $total }}) + '–' + pager.to({{ $total }})"></span>

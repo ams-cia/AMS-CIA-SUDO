@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Backend;
 use App\Http\Controllers\Controller;
 use App\Models\Department;
 use App\Models\User;
+use App\Support\Portal;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -176,6 +177,7 @@ class UserController extends Controller
             'department_id' => $department,
             'role' => ['nullable', Rule::in(self::assignableRoles())],
             'status' => ['required', Rule::in(array_keys(User::STATUSES))],
+            'riksus_access' => ['nullable', 'boolean'],
             'password' => ['nullable', 'confirmed', Password::defaults()],
         ], [
             'first_name.required' => 'Nama depan wajib diisi.',
@@ -202,7 +204,10 @@ class UserController extends Controller
             'job_title' => $validated['job_title'] ?? null,
             'department_id' => $validated['department_id'] ?? null,
             'status' => $validated['status'],
-        ];
+        ] + (Portal::ready() ? [
+            // Akses portal Audit Khusus (Riksus); kolom tersedia setelah migration Riksus dijalankan
+            'riksus_access' => (bool) ($validated['riksus_access'] ?? false),
+        ] : []);
     }
 
     private function endSessions(User $user): void

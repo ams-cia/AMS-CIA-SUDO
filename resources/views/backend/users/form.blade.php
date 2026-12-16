@@ -140,6 +140,24 @@
             </div>
         </section>
 
+        {{-- Portal Audit Khusus (Riksus): hanya akun yang dicentang dapat masuk lewat /riksus/login (Super Admin selalu dapat) --}}
+        <section class="space-y-3 pt-5 border-t border-gray-100">
+            <h3 class="text-xs font-black uppercase tracking-wider text-gray-500">Audit Khusus (Riksus)</h3>
+            @if ($locked)
+                <p class="text-[11px] text-gray-500"><i class="fa-solid fa-lock text-[10px] mr-1"></i> Super Admin selalu memiliki akses portal Audit Khusus.</p>
+            @else
+                <label class="flex items-start gap-3 p-3 rounded-lg border border-red-100 bg-red-50/50 cursor-pointer">
+                    <input type="hidden" name="riksus_access" value="0">
+                    <input type="checkbox" name="riksus_access" value="1" @checked(old('riksus_access', $user->riksus_access ?? false))
+                        class="mt-0.5 rounded border-gray-300 text-red-700 focus:ring-red-500 w-4 h-4">
+                    <span>
+                        <span class="block text-sm font-bold text-gray-800"><i class="fa-solid fa-user-secret text-red-700 mr-1"></i> Akses Audit Khusus</span>
+                        <span class="block text-[11px] text-gray-500">Akun dapat masuk portal Audit Khusus (Riksus) dan dipilih sebagai tim SPT Audit Khusus. Bila dicabut, sesi Audit Khusus akun ini langsung berakhir.</span>
+                    </span>
+                </label>
+            @endif
+        </section>
+
         <section class="space-y-4 pt-5 border-t border-gray-100">
             <div>
                 <h3 class="text-xs font-black uppercase tracking-wider text-gray-500">Password Login Darurat</h3>

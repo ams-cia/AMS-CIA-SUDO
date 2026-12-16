@@ -2,6 +2,7 @@
 
 namespace App\Models\Concerns;
 
+use App\Models\Exsum;
 use App\Models\Finding;
 use App\Models\Lhp;
 use App\Models\User;
@@ -19,7 +20,8 @@ trait RestrictedToSpt
         if (AuditAccess::seesAll($user)) {
             return $query;
         }
-        if ($this instanceof Lhp) {
+        // Laporan & EXSUM terhubung langsung ke SPT
+        if ($this instanceof Lhp || $this instanceof Exsum) {
             return $query->whereIn($this->qualifyColumn('spt_id'), AuditAccess::sptIds($user));
         }
         $engagement = $this->qualifyColumn('audit_engagement_id');
@@ -34,7 +36,7 @@ trait RestrictedToSpt
 
     public function isVisibleTo(User $user): bool
     {
-        return $this instanceof Lhp || ($this instanceof Finding && $this->audit_engagement_id === null)
+        return $this instanceof Lhp || $this instanceof Exsum || ($this instanceof Finding && $this->audit_engagement_id === null)
             ? AuditAccess::canOpenSpt($this->spt, $user)
             : AuditAccess::canOpenEngagement($this->engagement, $user);
     }

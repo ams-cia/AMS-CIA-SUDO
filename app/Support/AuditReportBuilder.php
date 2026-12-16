@@ -5,6 +5,8 @@ namespace App\Support;
 use App\Models\AuditEngagement;
 use App\Models\AuditPlan;
 use App\Models\Department;
+use App\Models\Exsum;
+use App\Models\ExsumItem;
 use App\Models\Finding;
 use App\Models\Recommendation;
 use App\Models\RiskAssessment;
@@ -71,6 +73,12 @@ class AuditReportBuilder
             'icon' => 'fa-chart-column',
             'source' => 'Seluruh modul',
         ],
+        'exsum' => [
+            'title' => 'EXSUM — Rating Temuan & Lesson Learned',
+            'description' => 'Rating High / Moderate / Low temuan PKPT per Group Divisi (parameter audit universe tahun berikutnya) dan lesson learned per penugasan untuk laporan Internal Audit Danantara.',
+            'icon' => 'fa-file-invoice',
+            'source' => 'Executive Summary (Laporan Audit)',
+        ],
     ];
 
     public function __construct(protected int $year, protected ?int $departmentId = null) {}
@@ -119,6 +127,31 @@ class AuditReportBuilder
         $findingIds = $this->findingQuery()->pluck('id');
 
         return Recommendation::with(['finding.department', 'finding.engagement'])->whereIn('finding_id', $findingIds)->orderBy('rec_code')->get();
+    }
+
+    /**
+     * EXSUM tahun laporan (tanggal EXSUM), hanya penugasan yang mencantumkan user (Super Admin: seluruhnya).
+     *
+     * @return Collection<int, Exsum>
+     */
+    protected function exsums(): Collection
+    {
+        if (! Exsum::ready()) {
+            return collect();
+        }
+        $user = auth()->user();
+
+        return Exsum::with(['spt.department', 'lhp', 'items.finding.department'])
+            ->whereYear('tanggal', $this->year)
+            ->when($this->departmentId, fn ($q) => $q->whereHas('spt', fn ($s) => $s->where('department_id', $this->departmentId)))
+            ->when($user, fn ($q) => $q->visibleTo($user))
+            ->orderBy('tanggal')->orderBy('id')->get();
+    }
+
+    /** Group Divisi poin EXSUM: Group Divisi temuan, atau Group Divisi SPT. */
+    protected static function exsumDivision(ExsumItem $item, Exsum $exsum): string
+    {
+        return $item->finding?->department?->name ?? $exsum->spt?->department?->name ?? 'Tanpa Group Divisi';
     }
 
     protected function risks(): Collection
@@ -391,6 +424,57 @@ class AuditReportBuilder
                     'columns' => ['Rec ID', 'Finding', 'PIC', 'Target', 'Priority'],
                     'rows' => $recommendations->filter->isOverdue()->sortBy('target_date')->take(10)->map(fn ($r) => [
                         $r->rec_code, $r->finding?->title ?? '-', $r->pic, $r->target_date->toDateString(), $r->priority,
+                    ])->values()->all(),
+                ],
+            ],
+        ];
+    }
+
+    private function exsum(): array
+    {
+        $exsums = $this->exsums();
+        $items = $exsums->flatMap(fn (Exsum $exsum) => $exsum->items->map(fn (ExsumItem $item) => ['exsum' => $exsum, 'item' => $item]));
+        $count = fn (string $rating) => $items->filter(fn ($row) => $row['item']->rating === $rating)->count();
+
+        return [
+            'summary' => [
+                ['EXSUM', $exsums->count(), 'dark'],
+                ['EXSUM Final', $exsums->filter->isFinal()->count(), 'blue'],
+                ['Temuan High', $count('High'), 'red'],
+                ['Temuan Moderate', $count('Moderate'), 'amber'],
+                ['Temuan Low', $count('Low'), 'green'],
+                ['Lesson Learned', $exsums->sum(fn (Exsum $exsum) => count($exsum->lessonLines())), 'violet'],
+            ],
+            'sections' => [
+                [
+                    'title' => '1. Rating Temuan per Group Divisi (parameter audit universe tahun berikutnya)',
+                    'columns' => ['Group Divisi', ...Exsum::RATINGS, 'Belum Dirating', 'Total Temuan', 'Penugasan (EXSUM)'],
+                    'rows' => $items->groupBy(fn ($row) => static::exsumDivision($row['item'], $row['exsum']))
+                        ->map(fn (Collection $rows, string $division) => [
+                            $division,
+                            ...collect(Exsum::RATINGS)->map(fn ($rating) => $rows->filter(fn ($row) => $row['item']->rating === $rating)->count())->all(),
+                            $rows->filter(fn ($row) => ! in_array($row['item']->rating, Exsum::RATINGS, true))->count(),
+                            $rows->count(),
+                            $rows->pluck('exsum.nomor')->unique()->implode(', '),
+                        ])
+                        // Urut: High terbanyak, lalu Moderate, lalu total
+                        ->sortByDesc(fn ($row) => sprintf('%05d%05d%05d', $row[1], $row[2], $row[5]))->values()->all(),
+                ],
+                [
+                    'title' => '2. Daftar Temuan & Rating',
+                    'columns' => ['No. EXSUM', 'Penugasan', 'Group Divisi', 'UIC', 'Poin Temuan', 'Rating', 'Status EXSUM'],
+                    'rows' => $items->map(fn ($row) => [
+                        $row['exsum']->nomor, $row['exsum']->perihal, static::exsumDivision($row['item'], $row['exsum']), $row['item']->uic ?: '-',
+                        $row['item']->poin ?: ($row['item']->finding?->title ?? '-'), $row['item']->rating ?: 'Belum dirating', $row['exsum']->statusMeta()['label'],
+                    ])->values()->all(),
+                ],
+                [
+                    'title' => '3. Lesson Learned per Penugasan (bahan laporan Internal Audit Danantara)',
+                    'columns' => ['No. EXSUM', 'No. SPT', 'Penugasan', 'Group Divisi', 'Tanggal EXSUM', 'Status', 'Lesson Learned'],
+                    'rows' => $exsums->map(fn (Exsum $exsum) => [
+                        $exsum->nomor, $exsum->spt?->nomor_surat ?? '-', $exsum->perihal, $exsum->spt?->department?->name ?? '-',
+                        $exsum->tanggal?->toDateString() ?? '-', $exsum->statusMeta()['label'],
+                        collect($exsum->lessonLines())->map(fn ($line, $i) => ($i + 1).'. '.$line)->implode("\n") ?: '-',
                     ])->values()->all(),
                 ],
             ],

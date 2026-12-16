@@ -26,7 +26,9 @@ class LhpController extends Controller
     public function index(Request $request)
     {
         $user = $request->user();
-        $lhps = Lhp::with(['spt.department', 'creator', 'approver'])->visibleTo($user)->latest()->get();
+        // exsum.items: panel EXSUM saat nomor Laporan PKPT diklik
+        $lhps = Lhp::with(['spt.department', 'spt.penanggungjawab', 'creator', 'approver', ...(\App\Models\Exsum::ready() ? ['exsum.items'] : [])])
+            ->visibleTo($user)->latest()->get();
 
         return view('lhp.index', [
             'lhps' => $lhps,
@@ -420,6 +422,14 @@ class LhpController extends Controller
             'signed_uploaded_by' => $request->user()->id,
             'signed_uploaded_at' => now(),
         ]);
+        // Audit Khusus (Riksus) belum memiliki menu Recommendations / Follow Up: rekomendasi tidak disinkronkan
+        if ($lhp->isRiksus()) {
+            $this->notify($lhp, $first ? 'Laporan Audit Khusus selesai (Completed)' : 'Laporan Audit Khusus bertanda tangan diganti',
+                "Laporan bertanda tangan diunggah oleh {$request->user()->name}", ['penanggungjawab', 'ketuaTim', 'anggotaTim']);
+
+            return back()->with('status', "Laporan bertanda tangan {$lhp->nomor_lhp} berhasil diunggah. Laporan berstatus Completed.");
+        }
+
         $synced = $lhp->syncRecommendations($request->user());
 
         $this->notify($lhp, $first ? 'Laporan Audit selesai (Completed)' : 'Laporan Audit bertanda tangan diganti',

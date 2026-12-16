@@ -15,6 +15,62 @@
             <span class="ml-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 text-amber-300 text-[11px] font-black uppercase tracking-wider">
                 <i class="fa-solid fa-shield-halved"></i> Backend
             </span>
+        @elseif ($isRiksus)
+            <span class="ml-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-red-700 text-white text-[11px] font-black uppercase tracking-wider shadow">
+                <i class="fa-solid fa-user-secret"></i> Audit Khusus
+            </span>
+        @elseif (\App\Support\Portal::canAccess(Auth::user()))
+            {{-- Pintu masuk Audit Khusus: tidak tampil sama sekali; pop up muncul setelah Ctrl + Alt + K (hanya akun ber-Akses Riksus) --}}
+            <template id="riksusEntryTemplate">
+                <div id="riksusEntry" role="dialog" aria-modal="true" aria-labelledby="riksusEntryTitle"
+                    style="display:none" class="fixed inset-0 z-[9999] items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
+                    <div class="relative w-full max-w-sm rounded-2xl bg-white shadow-2xl overflow-hidden">
+                        <div class="bg-gradient-to-br from-red-600 to-red-900 px-6 pt-6 pb-5 text-center text-white">
+                            <button type="button" data-riksus-close aria-label="Tutup"
+                                class="absolute top-3 right-3 w-8 h-8 rounded-lg text-white/80 hover:text-white hover:bg-white/10 transition">
+                                <i class="fa-solid fa-xmark"></i>
+                            </button>
+                            <div class="mx-auto mb-3 w-14 h-14 rounded-2xl bg-white/15 flex items-center justify-center text-2xl">
+                                <i class="fa-solid fa-user-secret"></i>
+                            </div>
+                            <h2 id="riksusEntryTitle" class="text-lg font-black tracking-wide">Audit Khusus</h2>
+                            <p class="text-xs text-red-100 mt-1">Portal Pemeriksaan Khusus (Riksus)</p>
+                        </div>
+                        <div class="px-6 py-5 text-center">
+                            <p class="text-xs text-slate-500 mb-4">Anda akan keluar dari portal Audit Reguler dan diminta login ulang ke portal Audit Khusus.</p>
+                            <a href="{{ route('riksus.login') }}"
+                                class="inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-red-700 hover:bg-red-800 text-white text-sm font-black uppercase tracking-wider shadow transition">
+                                <i class="fa-solid fa-user-secret"></i> Masuk Audit Khusus
+                            </a>
+                            <button type="button" data-riksus-close class="mt-2 w-full py-2 text-xs font-bold text-slate-500 hover:text-slate-700">Batal</button>
+                        </div>
+                    </div>
+                </div>
+            </template>
+            <script>
+                (function () {
+                    var modal;
+                    function ensure() {
+                        if (modal) return modal;
+                        var tpl = document.getElementById('riksusEntryTemplate');
+                        if (!tpl) return null;
+                        document.body.appendChild(tpl.content.cloneNode(true));
+                        modal = document.getElementById('riksusEntry');
+                        modal.addEventListener('click', function (event) {
+                            if (event.target === modal || event.target.closest('[data-riksus-close]')) close();
+                        });
+                        return modal;
+                    }
+                    function open() { if (ensure()) { modal.style.display = 'flex'; } }
+                    function close() { if (modal) { modal.style.display = 'none'; } }
+                    document.addEventListener('keydown', function (event) {
+                        if (event.key === 'Escape') { close(); return; }
+                        if (!event.ctrlKey || !event.altKey || event.shiftKey || (event.code !== 'KeyK' && (event.key || '').toLowerCase() !== 'k')) return;
+                        event.preventDefault();
+                        open();
+                    });
+                })();
+            </script>
         @endif
     </div>
 
@@ -176,7 +232,7 @@
 
                 <!-- Interactive Buttons Section -->
                 <div class="p-2 space-y-1">
-                    @can('manage-system')
+                    @if (Auth::user()?->can('manage-system') && ! $isRiksus)
                         {{-- Super Admin berpindah antara backend dan front end --}}
                         <a href="{{ $isBackend ? route('dashboard') : route('backend.dashboard') }}"
                             class="user-menu-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold text-gray-700 hover:bg-emerald-50 hover:text-citilinkDarkGreen transition group">
@@ -188,7 +244,7 @@
                             </div>
                             <i class="fa-solid fa-chevron-right text-[10px] text-gray-300 group-hover:text-citilinkDarkGreen transition"></i>
                         </a>
-                    @endcan
+                    @endif
                     <button onclick="openHeaderModal('editProfileModal')"
                         class="user-menu-item w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold text-gray-700 hover:bg-emerald-50 hover:text-citilinkDarkGreen transition group">
                         <div class="flex items-center gap-3">

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToPortal;
 use App\Models\Concerns\RestrictedToSpt;
 use App\Models\Concerns\SyncsEngagementStage;
 use App\Support\RichText;
@@ -19,6 +20,7 @@ use Illuminate\Support\Collection;
  */
 class Finding extends Model
 {
+    use BelongsToPortal;
     use RestrictedToSpt;
     use SyncsEngagementStage;
 
@@ -172,7 +174,7 @@ class Finding extends Model
     public static function nextCode(int $year): string
     {
         $prefix = "DTS-{$year}-";
-        $last = static::where('nomor_dts', 'like', $prefix.'%')->pluck('nomor_dts')
+        $last = static::withoutGlobalScope(self::PORTAL_SCOPE)->where('nomor_dts', 'like', $prefix.'%')->pluck('nomor_dts')
             ->map(fn ($code) => (int) substr($code, strlen($prefix)))
             ->max() ?? 0;
 

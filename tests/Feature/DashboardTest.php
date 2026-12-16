@@ -94,14 +94,16 @@ class DashboardTest extends TestCase
             ->assertSee('Annual Audit per Bulan &mdash; 2026', false);
         $this->assertSame([4, 1, 1, 2, 25, 35], $kpi($response));
 
-        // Temuan: 4 total, 1 closed, 3 belum closed (2 di antaranya terlambat dan berisiko tinggi)
-        $this->assertSame(
-            [4, 3, 2, 2, 2, 1, 25],
-            array_map(fn ($key) => $response->viewData($key), ['totalFindings', 'openFindings', 'highCriticalFindings', 'highCriticalOverdue', 'overdueFindings', 'closedFindings', 'closureRate'])
-        );
+        // Temuan hanya dihitung bagi nama di SPT-nya (dan Super Admin): user ini tidak ada di SPT mana pun
+        $findingStats = fn ($response) => array_map(fn ($key) => $response->viewData($key), ['totalFindings', 'openFindings', 'highCriticalFindings', 'highCriticalOverdue', 'overdueFindings', 'closedFindings', 'closureRate']);
+        $this->assertSame([0, 0, 0, 0, 0, 0, 0], $findingStats($response));
+        $this->assertSame(['Open' => 0, 'In Progress' => 0, 'Overdue' => 0, 'Closed' => 0], $response->viewData('statusChart'));
 
-        $this->assertSame(['Extreme' => 0, 'High' => 3, 'Medium' => 1, 'Low' => 0], $response->viewData('severityChart'));
-        $this->assertSame(['Open' => 1, 'In Progress' => 0, 'Overdue' => 2, 'Closed' => 1], $response->viewData('statusChart'));
+        // Super Admin: 4 total, 1 closed, 3 belum closed (2 di antaranya terlambat dan berisiko tinggi)
+        $admin = $this->actingAs($this->superAdmin())->get(route('dashboard', ['year' => 2026]));
+        $this->assertSame([4, 3, 2, 2, 2, 1, 25], $findingStats($admin));
+        $this->assertSame(['Extreme' => 0, 'High' => 3, 'Medium' => 1, 'Low' => 0], $admin->viewData('severityChart'));
+        $this->assertSame(['Open' => 1, 'In Progress' => 0, 'Overdue' => 2, 'Closed' => 1], $admin->viewData('statusChart'));
 
         // Grafik bulanan: Januari 1 selesai, Maret 1 berjalan, November & Desember masing-masing 1 direncanakan
         $monthly = $response->viewData('planChart');
@@ -112,7 +114,7 @@ class DashboardTest extends TestCase
         $this->assertSame(0, array_sum($monthly['completed']) + array_sum($monthly['in_progress']) + array_sum($monthly['planned']) - 4);
 
         // Daftar bawah: temuan terlambat (yang paling lama lebih dulu) dan Annual Audit yang akan dimulai
-        // Judul temuan hanya bagi nama di SPT-nya (dan Super Admin); angka ringkasan tetap seluruhnya
+        // Judul temuan juga hanya bagi nama di SPT-nya (dan Super Admin)
         $this->assertSame([], $response->viewData('overdueList')->all());
         $response = $this->actingAs($this->superAdmin())->get(route('dashboard', ['year' => 2026]));
         $this->assertSame(['Temuan kritis terlambat', 'Temuan tinggi terlambat'], $response->viewData('overdueList')->pluck('title')->all());

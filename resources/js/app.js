@@ -6,6 +6,7 @@ import './confirm-dialog';
 import './doc-paginate';
 import './inline-review-edit';
 import './sidebar-toggle';
+import './dashboard-fx';
 import '../css/plan-charter.css';
 import './plan-charter';
 import '../css/review-workspace.css';
@@ -20,6 +21,24 @@ import './documents/files';
 import Alpine from 'alpinejs';
 
 window.Alpine = Alpine;
+
+// Angka ringkasan halaman daftar 3D & dashboard ([data-countup] di dalam .ams-aa3d / .ams-dashboard) menghitung naik dari 0;
+// dilewati bila pengguna memilih gerakan dikurangi.
+document.addEventListener('DOMContentLoaded', () => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    document.querySelectorAll('.ams-aa3d [data-countup], .ams-dashboard [data-countup]').forEach((el) => {
+        const target = Number(el.dataset.countup) || 0;
+        if (!target || String(target) !== el.textContent.trim()) return;
+        const start = performance.now();
+        const step = (now) => {
+            const t = Math.min(1, (now - start) / 900);
+            el.textContent = Math.round(target * (1 - Math.pow(1 - t, 3)));
+            if (t < 1) requestAnimationFrame(step);
+        };
+        el.textContent = '0';
+        requestAnimationFrame(step);
+    });
+});
 
 // Pustaka pratinjau lampiran (Excel / Word) dimuat hanya saat popup pratinjau membutuhkannya
 window.amsLazy = {

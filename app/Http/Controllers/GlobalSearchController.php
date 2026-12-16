@@ -14,6 +14,7 @@ use App\Models\RiskAssessment;
 use App\Models\Spt;
 use App\Models\User;
 use App\Models\WorkingPaper;
+use App\Support\Portal;
 use App\Support\Risk\RiskAccess;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -28,6 +29,9 @@ class GlobalSearchController extends Controller
     public const MIN_QUERY_LENGTH = 2;
 
     public const PER_GROUP = 5;
+
+    /** Grup hasil pencarian yang tersedia di portal Audit Khusus (Riksus). */
+    private const RIKSUS_GROUPS = ['spt', 'wp', 'lhp'];
 
     public function __invoke(Request $request): JsonResponse
     {
@@ -264,6 +268,11 @@ class GlobalSearchController extends Controller
                         ]))
                 : null,
         ]));
+
+        // Portal Audit Khusus (Riksus): hanya SPT, KKP, dan Laporan Audit (data sudah tersaring ke portal Riksus)
+        if (Portal::isRiksus()) {
+            $groups = array_values(array_filter($groups, fn (array $group) => in_array($group['key'], self::RIKSUS_GROUPS, true)));
+        }
 
         return response()->json(['query' => $rawQuery, 'groups' => $groups]);
     }

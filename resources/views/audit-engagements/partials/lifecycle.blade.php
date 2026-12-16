@@ -16,9 +16,9 @@
             <li class="relative flex-1 flex flex-col items-center text-center"
                 title="{{ $index + 1 }}. {{ $meta['label'] }} ({{ $meta['code'] }}) — {{ $meta['description'] }}{{ $reached && $state !== 'todo' ? ' (' . \Carbon\Carbon::parse($reached)->locale('id')->translatedFormat('d M Y') . ')' : '' }}">
                 @if (! $loop->last)
-                    <span class="absolute {{ $large ? 'top-[1.125rem]' : 'top-[0.875rem]' }} left-1/2 w-full h-0.5 {{ $index < $currentIndex ? 'bg-green-600' : 'bg-gray-200' }}"></span>
+                    <span data-step-line="{{ $index < $currentIndex ? 'done' : 'todo' }}" class="eng-step-line absolute {{ $large ? 'top-[1.125rem]' : 'top-[0.875rem]' }} left-1/2 w-full h-0.5 {{ $index < $currentIndex ? 'bg-green-600' : 'bg-gray-200' }}"></span>
                 @endif
-                <span class="relative z-10 {{ $large ? 'w-9 h-9 text-xs' : 'w-7 h-7 text-[11px]' }} rounded-full flex items-center justify-center border-2 font-black
+                <span data-step-state="{{ $state }}" class="eng-step-dot relative z-10 {{ $large ? 'w-9 h-9 text-xs' : 'w-7 h-7 text-[11px]' }} rounded-full flex items-center justify-center border-2 font-black
                     {{ $state === 'done' ? 'bg-green-600 border-green-600 text-white' : ($state === 'current' ? 'bg-citilinkDarkGreen border-citilinkDarkGreen text-white ring-4 ring-citilinkDarkGreen/15' : 'bg-gray-50 border-gray-200 text-gray-400') }}">
                     @if ($state === 'done')
                         <i class="fa-solid fa-check text-[11px]"></i>

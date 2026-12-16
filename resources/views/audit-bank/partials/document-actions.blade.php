@@ -1,8 +1,8 @@
 {{-- Aksi dokumen: VIEW (popup pratinjau), Download, Riwayat Versi; Ganti / Pindah kategori / Ubah / Arsipkan bagi yang berhak --}}
-@php $version = $document->currentVersion; $btn = 'px-2.5 py-1.5 bg-white border border-gray-200 hover:border-citilinkGreen hover:text-citilinkDarkGreen text-gray-700 text-xs font-semibold rounded-lg transition inline-flex items-center gap-1.5'; @endphp
+@php $version = $document->currentVersion; $btn = 'aa-act'; @endphp
 <div class="flex flex-wrap items-center gap-1.5">
     @if ($version)
-        <button type="button" @click="view({{ $document->id }})" class="px-3 py-1.5 bg-citilinkDarkGreen hover:bg-emerald-800 text-white text-xs font-bold rounded-lg inline-flex items-center gap-1.5">
+        <button type="button" @click="view({{ $document->id }})" class="aa-act aa-act-primary">
             <i class="fa-regular fa-eye"></i> VIEW
         </button>
         <a href="{{ route('audit-bank.files.show', $version) }}?download=1" class="{{ $btn }}" title="Unduh versi aktif">
@@ -27,7 +27,7 @@
         <form method="POST" action="{{ route('audit-bank.documents.archive', $document) }}"
             data-confirm="{{ 'Arsipkan dokumen "'.$document->title.'"? File dan riwayat versinya tetap tersimpan dan dapat dipulihkan.' }}">
             @csrf @method('PATCH')
-            <button type="submit" class="{{ $btn }} hover:!border-red-300 hover:!text-red-600" title="Arsipkan dokumen">
+            <button type="submit" class="aa-act aa-act-danger" title="Arsipkan dokumen">
                 <i class="fa-solid fa-box-archive"></i>
             </button>
         </form>

@@ -17,6 +17,7 @@ use Illuminate\View\View;
 /**
  * Dashboard utama: seluruh angka, grafik, dan daftar diambil dari data modul
  * (Annual Audit, Daftar Temuan Sementara, Risk Assessment), bukan angka contoh.
+ * Angka & grafik temuan hanya mencakup temuan dari SPT yang mencantumkan nama user (Super Admin: semua).
  */
 class DashboardController extends Controller
 {
@@ -32,7 +33,8 @@ class DashboardController extends Controller
 
         $plans = AuditPlan::with(['division', 'engagements'])->when($year, fn ($query) => $query->where('fiscal_year', $year))
             ->where('status', '!=', 'Cancelled')->get();
-        $findings = Finding::with(['department', 'recommendations'])->get();
+        // Temuan hanya yang boleh dibuka user (nama di SPT-nya; Super Admin semua), sama dengan menu Daftar Temuan Sementara
+        $findings = Finding::visibleTo($request->user())->with(['department', 'recommendations'])->get();
 
         $followUp = $findings->groupBy(fn (Finding $finding) => $finding->follow_up_status)->map->count();
         $closed = (int) ($followUp['Closed'] ?? 0);
@@ -57,7 +59,7 @@ class DashboardController extends Controller
             'averageProgress' => (int) round((float) $plans->avg(fn (AuditPlan $plan) => $plan->display_progress)),
             'ongoingProgress' => (int) round((float) $plans->where('status', 'In Progress')->avg(fn (AuditPlan $plan) => $plan->display_progress)),
 
-            // Temuan (seluruh tahun: temuan lama yang belum selesai tetap perlu perhatian)
+            // Temuan yang terlihat oleh user (seluruh tahun: temuan lama yang belum selesai tetap perlu perhatian)
             'totalFindings' => $findings->count(),
             'openFindings' => $outstanding->count(),
             'highCriticalFindings' => $highCritical->count(),
@@ -71,8 +73,7 @@ class DashboardController extends Controller
                 ->mapWithKeys(fn (int $count, string $key) => [Finding::SEVERITIES[$key] => $count])->all(),
             'statusChart' => collect(Finding::FOLLOW_UP_STATUSES)->mapWithKeys(fn (string $status) => [$status => (int) ($followUp[$status] ?? 0)])->all(),
 
-            // Angka ringkasan mencakup seluruh temuan; judul temuan hanya tampil bagi nama di SPT-nya
-            'overdueList' => $overdue->whereIn('id', Finding::visibleTo($request->user())->pluck('id'))
+            'overdueList' => $overdue
                 ->sortByDesc(fn (Finding $finding) => $finding->target_selesai ? $finding->target_selesai->diffInDays(today()) : -1)
                 ->take(5)->values(),
             'upcomingPlans' => AuditPlan::with('division')

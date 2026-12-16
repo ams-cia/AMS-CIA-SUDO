@@ -174,6 +174,19 @@ class AuditReportVisuals extends AuditReportBuilder
         ];
     }
 
+    private function exsumCharts(): array
+    {
+        $items = $this->exsums()->flatMap(fn ($exsum) => $exsum->items->map(fn ($item) => ['division' => static::exsumDivision($item, $exsum), 'rating' => $item->rating]));
+        $series = ['High' => ['High', 'sev1'], 'Moderate' => ['Moderate', 'sev3'], 'Low' => ['Low', 'sev4']];
+
+        return [
+            $this->bars('exsum-rating', 'Temuan per Rating EXSUM', 'High, Moderate, Low (rating Penanggungjawab di EXSUM).',
+                collect(\App\Models\Exsum::RATINGS)->mapWithKeys(fn ($rating) => [$rating => $items->where('rating', $rating)->count()])->all(), ['sev1', 'sev3', 'sev4']),
+            $items->isEmpty() ? null : $this->stack('exsum-division', 'Rating Temuan per Group Divisi', 'Parameter audit universe: Group Divisi dengan temuan High terbanyak.',
+                $items, fn ($row) => $row['division'], $series, fn ($row) => $row['rating'], true),
+        ];
+    }
+
     private function summaryCharts(): array
     {
         $plans = $this->plans();

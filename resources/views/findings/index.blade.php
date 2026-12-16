@@ -62,53 +62,41 @@
         $doneRate = $total ? (int) round($reviewDone / $total * 100) : 0;
     @endphp
 
-    <div x-data="findingTable(@js(['rows' => $rows]))" class="space-y-6">
-        {{-- Ringkasan per temuan: klik kartu untuk menyaring --}}
-        <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4" data-dts-stats>
+    <div x-data="findingTable(@js(['rows' => $rows]))" class="ams-aa3d ams-list3d space-y-6">
+        {{-- Ringkasan 3D per temuan: klik kartu untuk menyaring (komponen x-list3d.*) --}}
+        @php $share = fn ($value) => $total ? (int) round($value / $total * 100) : 0; @endphp
+        <div class="grid grid-cols-2 lg:grid-cols-4 2xl:grid-cols-5 gap-4" data-dts-stats>
             @foreach ([
-                ['Total Temuan', $total, 'text-citilinkDarkGreen', 'border-t-citilinkDarkGreen', "risk = 'All'; review = 'All'; kkp = 'All'", 'fa-magnifying-glass-chart', 'dari '.$rowsCollection->count().' DTS'],
-                ['KKP Belum Disetujui', $pendingKkp, 'text-amber-600', 'border-t-amber-500', "kkp = 'pending'", 'fa-hourglass-half', 'menunggu approval Ketua Tim'],
-                ['Extreme / High Risk', $high, 'text-red-600', 'border-t-red-500', "risk = 'Tinggi'", 'fa-triangle-exclamation', 'risiko tinggi'],
-                ['Menunggu Tinjauan', $reviewPending, 'text-sky-700', 'border-t-sky-500', "review = 'pending'", 'fa-user-clock', 'Ketua Tim / Penyelia'],
-            ] as [$label, $value, $text, $border, $click, $icon, $hint])
-                <button type="button" @click="{{ $click }}"
-                    class="text-left bg-white rounded-xl shadow-sm border border-gray-100 border-t-4 {{ $border }} p-4 hover:shadow-md transition">
-                    <p class="text-3xl font-black {{ $text }}">{{ $value }}</p>
-                    <p class="mt-1 text-[11px] font-bold uppercase tracking-wider text-gray-500"><i class="fa-solid {{ $icon }} mr-1"></i> {{ $label }}</p>
-                    <p class="mt-0.5 text-[10px] text-gray-400">{{ $hint }}</p>
-                </button>
+                ['Total Temuan', $total, 'aa-tone-brand', "risk = 'All'; review = 'All'; kkp = 'All'", 'fa-magnifying-glass-chart', 'dari '.$rowsCollection->count().' DTS', "risk === 'All' && review === 'All' && kkp === 'All'"],
+                ['KKP Belum Disetujui', $pendingKkp, 'aa-tone-amber', "kkp = 'pending'", 'fa-hourglass-half', 'menunggu approval Ketua Tim', "kkp === 'pending'"],
+                ['Extreme / High Risk', $high, 'aa-tone-red', "risk = 'Tinggi'", 'fa-triangle-exclamation', 'risiko tinggi', "risk === 'Tinggi'"],
+                ['Menunggu Tinjauan', $reviewPending, 'aa-tone-sky', "review = 'pending'", 'fa-user-clock', 'Ketua Tim / Penyelia', "review === 'pending'"],
+            ] as $index => [$label, $value, $tone, $click, $icon, $hint, $active])
+                <x-list3d.kpi :tone="$tone" :label="$label" :value="$value" :icon="$icon" :hint="$hint" :delay="$index * 60"
+                    :bar="$index === 0 ? ($total ? 100 : 0) : $share($value)" :bar-label="$index === 0 ? $years->count().' thn' : null"
+                    x-on:click="{{ $click }}" :active="$active" />
             @endforeach
             {{-- Ringkasan saja (bukan filter): seluruh DTS tetap tampil, milik user di urutan teratas --}}
-            <div data-dts-mine-card class="col-span-2 md:col-span-1 bg-gradient-to-br from-citilinkDarkGreen to-emerald-700 rounded-xl shadow-sm p-4 text-white">
-                <div class="flex items-start justify-between gap-2">
-                    <div>
-                        <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-100"><i class="fa-solid fa-user-check mr-1"></i> DTS Saya</p>
-                        <p class="mt-1 text-3xl font-black">{{ $mineRows->count() }}</p>
-                    </div>
-                    @if ($mineWaiting)
-                        <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-400 text-amber-950 font-bold text-[10px]"><i class="fa-solid fa-bell"></i> {{ $mineWaiting }} temuan perlu tinjauan</span>
-                    @endif
-                </div>
-                <p class="mt-2 text-[10px] font-bold uppercase tracking-wider text-emerald-100">Disetujui Penyelia</p>
-                <div class="mt-1 flex items-center gap-2">
-                    <div class="flex-1 h-1.5 rounded-full bg-white/20 overflow-hidden">
-                        <div class="h-full rounded-full bg-citilinkGreen" style="width: {{ $doneRate }}%"></div>
-                    </div>
-                    <span class="text-xs font-black">{{ $reviewDone }}/{{ $total }}</span>
-                </div>
-            </div>
+            <x-list3d.hero data-dts-mine-card title="DTS Saya" :value="$mineRows->count()" :percent="$doneRate"
+                spread-title="Sebaran Tinjauan Temuan"
+                :spread="[['Disetujui Penyelia', $reviewDone, 'bg-lime-300'], ['Menunggu Tinjauan', $reviewPending, 'bg-amber-300'], ['Lainnya', max(0, $total - $reviewDone - $reviewPending), 'bg-slate-300']]">
+                @if ($mineWaiting)
+                    <p><span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-400 text-amber-950 font-bold"><i class="fa-solid fa-bell"></i> {{ $mineWaiting }} temuan perlu tinjauan</span></p>
+                @endif
+                <p class="text-white/70">Disetujui Penyelia {{ $reviewDone }}/{{ $total }}</p>
+            </x-list3d.hero>
         </div>
 
-        <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+        <div class="aa-card overflow-hidden" style="animation-delay: 300ms">
             {{-- Panel filter --}}
-            <div class="p-4 border-b border-gray-100 bg-gray-50 space-y-3">
+            <div class="aa-table-head p-4 space-y-3.5">
                 <div class="flex flex-wrap items-center justify-between gap-3">
-                    <h3 class="font-bold text-gray-700 text-sm"><i class="fa-solid fa-list-check mr-2 text-citilinkDarkGreen"></i> Daftar Temuan Sementara</h3>
+                    <h3 class="font-bold text-gray-800 text-sm flex items-center gap-2.5"><span class="aa-icon aa-icon-sm aa-tone-brand"><i class="fa-solid fa-list-check"></i></span> Daftar Temuan Sementara</h3>
                     <div class="flex items-center gap-3">
                         <button type="button" @click="toggleAll()" class="text-[11px] font-bold text-citilinkDarkGreen hover:underline">
                             <i class="fa-solid" :class="allOpen ? 'fa-compress' : 'fa-expand'"></i> <span x-text="allOpen ? 'Tutup semua temuan' : 'Buka semua temuan'"></span>
                         </button>
-                        <span class="text-xs text-gray-500">Menampilkan <strong class="text-gray-700" x-text="filtered.length">{{ $rowsCollection->count() }}</strong> dari {{ $rowsCollection->count() }} DTS</span>
+                        <span class="px-2.5 py-1 rounded-full bg-white/80 border border-gray-200 text-[11px] font-semibold text-gray-600 shadow-sm"><i class="fa-solid fa-list-ol mr-1 text-citilinkDarkGreen"></i>Menampilkan <strong class="text-gray-700" x-text="filtered.length">{{ $rowsCollection->count() }}</strong> dari {{ $rowsCollection->count() }} DTS</span>
                     </div>
                 </div>
                 <div class="flex flex-col lg:flex-row gap-3">
@@ -124,20 +112,25 @@
                             <option value="{{ $option }}">Tahun {{ $option }}</option>
                         @endforeach
                     </select>
+                    <button type="button" @click="search = ''; risk = 'All'; review = 'All'; kkp = 'All'; year = ''" :disabled="!(search || risk !== 'All' || review !== 'All' || kkp !== 'All' || year)" title="Hapus pencarian & filter"
+                        class="lg:w-32 min-h-[2.5rem] inline-flex items-center justify-center gap-1.5 px-4 bg-white border rounded-xl text-xs font-bold transition"
+                        :class="search || risk !== 'All' || review !== 'All' || kkp !== 'All' || year ? 'border-gray-300 text-gray-700 hover:border-red-300 hover:text-red-600' : 'border-gray-200 text-gray-400 cursor-default'">
+                        <i class="fa-solid fa-xmark"></i> Reset
+                    </button>
                 </div>
-                <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-                    <div class="flex flex-wrap items-center gap-1.5" aria-label="Filter approval KKP">
-                        <span class="text-[10px] font-bold uppercase tracking-wider text-gray-400 mr-0.5">KKP</span>
+                <div class="grid grid-cols-1 2xl:grid-cols-2 gap-3">{{-- Risk selebar baris; KKP & Tinjauan berdampingan di layar lebar --}}
+                    <div class="aa-tabs-fill flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Filter approval KKP">
+                        <span class="aa-tabs-label text-[10px] font-bold uppercase tracking-wider text-gray-400">KKP</span>
                         @foreach (['All' => 'Semua', 'pending' => 'Belum Disetujui', 'approved' => 'Disetujui'] as $value => $label)
-                            <button type="button" @click="kkp = '{{ $value }}'" data-kkp-filter="{{ $value }}"
+                            <button type="button" @click="kkp = '{{ $value }}'" data-kkp-filter="{{ $value }}" role="tab" :aria-selected="kkp === '{{ $value }}'"
                                 class="px-3 py-1.5 rounded-lg text-[11px] font-bold border transition"
                                 :class="kkp === '{{ $value }}' ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-citilinkGreen'">{{ $label }}</button>
                         @endforeach
                     </div>
-                    <div class="flex flex-wrap items-center gap-1.5" aria-label="Filter risiko">
-                        <span class="text-[10px] font-bold uppercase tracking-wider text-gray-400 mr-0.5">Risk</span>
+                    <div class="order-first 2xl:col-span-2 aa-tabs-fill flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Filter risiko">
+                        <span class="aa-tabs-label text-[10px] font-bold uppercase tracking-wider text-gray-400">Risk</span>
                         @foreach (['All', ...Finding::SEVERITIES] as $tab)
-                            <button type="button" @click="risk = '{{ $tab }}'"
+                            <button type="button" @click="risk = '{{ $tab }}'" role="tab" :aria-selected="risk === '{{ $tab }}'"
                                 class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold border transition"
                                 :class="risk === '{{ $tab }}' ? 'bg-citilinkDarkGreen text-white border-citilinkDarkGreen' : 'bg-white text-gray-600 border-gray-200 hover:border-citilinkGreen'">
                                 @if ($tab !== 'All')<span class="w-1.5 h-1.5 rounded-full {{ $levelDots[$tab] ?? 'bg-gray-400' }}"></span>@endif
@@ -145,18 +138,14 @@
                             </button>
                         @endforeach
                     </div>
-                    <div class="flex flex-wrap items-center gap-1.5" aria-label="Filter tinjauan">
-                        <span class="text-[10px] font-bold uppercase tracking-wider text-gray-400 mr-0.5">Tinjauan</span>
+                    <div class="aa-tabs-fill flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Filter tinjauan">
+                        <span class="aa-tabs-label text-[10px] font-bold uppercase tracking-wider text-gray-400">Tinjauan</span>
                         @foreach (['All' => ['Semua Tinjauan', $total], 'pending' => ['Menunggu Tinjauan', $reviewPending], 'done' => ['Disetujui Penyelia', $reviewDone]] as $value => [$label, $count])
-                            <button type="button" @click="review = '{{ $value }}'" data-review-filter="{{ $value }}"
+                            <button type="button" @click="review = '{{ $value }}'" data-review-filter="{{ $value }}" role="tab" :aria-selected="review === '{{ $value }}'"
                                 class="px-3 py-1.5 rounded-lg text-[11px] font-bold border transition"
                                 :class="review === '{{ $value }}' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-gray-600 border-gray-200 hover:border-citilinkGreen'">{{ $label }} <span class="ml-0.5 opacity-70">{{ $count }}</span></button>
                         @endforeach
                     </div>
-                    <button type="button" @click="search = ''; risk = 'All'; review = 'All'; kkp = 'All'; year = ''" x-show="search || risk !== 'All' || review !== 'All' || kkp !== 'All' || year" x-cloak
-                        class="px-3 py-1.5 bg-white border border-gray-200 hover:border-red-300 hover:text-red-600 text-gray-600 text-[11px] font-bold rounded-lg transition">
-                        <i class="fa-solid fa-xmark mr-1"></i> Reset
-                    </button>
                 </div>
                 @if ($mineRows->isNotEmpty())
                     <p class="text-[11px] text-gray-500"><i class="fa-solid fa-thumbtack mr-1 text-emerald-600"></i> Hanya DTS dari SPT yang mencantumkan nama Anda yang ditampilkan ({{ $mineRows->count() }}), diurutkan dari tahun terbaru.</p>
@@ -164,7 +153,7 @@
             </div>
 
             <div class="overflow-x-auto">
-                <table class="w-full text-left border-collapse">
+                <table class="aa-table w-full text-left border-collapse">
                     <thead>
                         <tr class="bg-gray-100/70 border-b border-gray-200 text-[11px] font-bold text-gray-600 uppercase tracking-wider">
                             <th class="py-3 px-4 whitespace-nowrap">ID DTS</th>

@@ -2,8 +2,6 @@
 <x-app-layout>
     @php
         $next = $engagement->nextStage();
-        // Audit Program, KKP, DTS, dan Laporan hanya dibuka nama yang ada di SPT-nya
-        $canOpenAudit = \App\Support\AuditAccess::canOpenEngagement($engagement, auth()->user());
         $currentMeta = AuditEngagement::stageMeta($engagement->current_stage);
         // "3. Kertas Kerja Pemeriksaan (KKP)"; Closed = engagement ditutup; nama lain ditampilkan apa adanya
         $stageName = fn (?string $stage) => match (true) {
@@ -53,15 +51,6 @@
     @php
         $progress = max(0, min(100, (int) $engagement->progress));
         $ringC = 2 * M_PI * 26;
-        $stepNo = fn (string $stage) => array_search($stage, array_keys(AuditEngagement::STAGES), true) + 1;
-        // done = tahap sudah dilewati, current = tahap aktif, todo = belum
-        $stepState = fn (string $stage) => $engagement->stageIndex() > $stepNo($stage) - 1
-            ? 'done' : ($engagement->current_stage === $stage ? 'current' : 'todo');
-        $stateChip = [
-            'done' => ['Selesai', 'fa-solid fa-circle-check'],
-            'current' => ['Tahap aktif', 'fa-solid fa-bolt'],
-            'todo' => ['Belum', 'fa-regular fa-clock'],
-        ];
     @endphp
 
     <div class="ams-eng3d space-y-6">
@@ -162,107 +151,7 @@
                 @endif
             </section>
 
-            <!-- Modul terkait, berurutan sesuai alur engagement 1–7 -->
-            @php
-                $procedureTotal = (int) $procedureStats->sum();
-                $procedureDone = (int) (($procedureStats['Completed'] ?? 0) + ($procedureStats['Reviewed'] ?? 0));
-                $paperTotal = (int) $paperStats->sum();
-                $chip = function (string $stage) use ($stepState, $stateChip) {
-                    [$label, $icon] = $stateChip[$stepState($stage)];
-                    return '<span class="eng-chip eng-chip-'.$stepState($stage).'"><i class="'.$icon.'"></i> '.$label.'</span>';
-                };
-            @endphp
-            <section class="eng-card">
-                <h3 class="eng-title"><span class="eng-icon eng-icon-sm eng-tone-brand"><i class="fa-solid fa-diagram-project"></i></span> Keterkaitan dengan Modul Lain</h3>
-                <div class="eng-source mb-4 text-sm">
-                    <span class="eng-icon eng-icon-sm eng-tone-lime"><i class="fa-solid fa-calendar-check"></i></span>
-                    <div class="min-w-0">
-                        <p class="eng-label">Sumber · Annual Audit</p>
-                        @if ($engagement->auditPlan)
-                            <a href="{{ route('audit-plans.show', $engagement->auditPlan) }}" class="font-bold text-citilinkDarkGreen hover:underline">{{ $engagement->auditPlan->nomor_pkpt }}</a>
-                            <span class="text-xs text-gray-600">· {{ $engagement->auditPlan->typeLabel() }} · {{ $engagement->auditPlan->status }} · progress {{ $engagement->auditPlan->overall_progress }}%</span>
-                        @else
-                            <span class="text-xs text-gray-400">Tidak terhubung ke Annual Audit.</span>
-                        @endif
-                    </div>
-                </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm" data-stage-modules>
-                    <div class="eng-module" data-state="{{ $stepState('SPT') }}">
-                        <div class="eng-module-head"><span class="eng-step-no">{{ $stepNo('SPT') }}</span>{!! $chip('SPT') !!}</div>
-                        <p class="eng-module-name">{{ $stepNo('SPT') }} · Surat Perintah Tugas (SPT)</p>
-                        @if ($spt)
-                            <a href="{{ route('spt.show', $spt) }}" class="font-bold text-citilinkDarkGreen hover:underline break-all">{{ $spt->nomor_surat }}</a>
-                            <p class="text-xs text-gray-600">Status {{ $spt->status }}</p>
-                        @else
-                            <p class="text-xs text-gray-400">Belum terhubung ke SPT.</p>
-                        @endif
-                    </div>
-                    <div class="eng-module" data-state="{{ $stepState('Audit Program') }}">
-                        <div class="eng-module-head"><span class="eng-step-no">{{ $stepNo('Audit Program') }}</span>{!! $chip('Audit Program') !!}</div>
-                        <p class="eng-module-name">{{ $stepNo('Audit Program') }} · Audit Program (AP)</p>
-                        <p class="font-bold text-gray-900">{{ $procedureTotal }} prosedur · {{ $procedureDone }} selesai</p>
-                        <p class="text-xs text-gray-600">{{ $procedureStats['Reviewed'] ?? 0 }} ditinjau · {{ $procedureStats['In Progress'] ?? 0 }} berjalan · {{ $procedureStats['Not Started'] ?? 0 }} belum dimulai</p>
-                        <div class="eng-links">
-                            @if ($canOpenAudit)
-                                <a href="{{ route('audit-programs.index', ['engagement' => $engagement->id]) }}" class="eng-link">Buka Audit Program <i class="fa-solid fa-arrow-right"></i></a>
-                            @endif
-                            @if (\App\Models\AuditProcedure::canCreateFor($engagement, auth()->user()))
-                                <a href="{{ route('audit-programs.create', ['engagement' => $engagement->id]) }}" class="eng-link">+ Tambah Prosedur</a>
-                            @endif
-                        </div>
-                    </div>
-                    <div class="eng-module" data-state="{{ $stepState('KKP') }}">
-                        <div class="eng-module-head"><span class="eng-step-no">{{ $stepNo('KKP') }}</span>{!! $chip('KKP') !!}</div>
-                        <p class="eng-module-name">{{ $stepNo('KKP') }} · Kertas Kerja Pemeriksaan (KKP)</p>
-                        <p class="font-bold text-gray-900">{{ $paperTotal }} KKP · {{ $paperStats['Reviewed'] ?? 0 }} reviewed</p>
-                        <p class="text-xs text-gray-600">{{ $paperStats['In Review'] ?? 0 }} menunggu ditinjau · {{ $paperStats['In Progress'] ?? 0 }} sedang disusun</p>
-                        @if ($canOpenAudit)
-                            <div class="eng-links"><a href="{{ route('working-papers.index', ['engagement' => $engagement->id]) }}" class="eng-link">Buka Kertas Kerja Pemeriksaan <i class="fa-solid fa-arrow-right"></i></a></div>
-                        @endif
-                    </div>
-                    <div class="eng-module" data-state="{{ $stepState('DTS') }}">
-                        <div class="eng-module-head"><span class="eng-step-no">{{ $stepNo('DTS') }}</span>{!! $chip('DTS') !!}</div>
-                        <p class="eng-module-name">{{ $stepNo('DTS') }} · Daftar Temuan Sementara (DTS)</p>
-                        <p class="font-bold text-gray-900">{{ (int) ($findingStats->total ?? 0) }} temuan</p>
-                        <p class="text-xs text-gray-600">{{ (int) ($findingStats->responded ?? 0) }} ditanggapi Group Divisi · {{ (int) ($findingStats->closed ?? 0) }} closed</p>
-                        @if ($canOpenAudit)
-                            <div class="eng-links"><a href="{{ route('findings.index') }}" class="eng-link">Buka Daftar Temuan Sementara <i class="fa-solid fa-arrow-right"></i></a></div>
-                        @endif
-                    </div>
-                    <div class="eng-module" data-state="{{ $stepState('LHA') }}">
-                        <div class="eng-module-head"><span class="eng-step-no">{{ $stepNo('LHA') }}</span>{!! $chip('LHA') !!}</div>
-                        <p class="eng-module-name">{{ $stepNo('LHA') }} · Laporan Hasil Audit (LHA)</p>
-                        <p class="font-bold text-gray-900">{{ $spt?->lhps_count ?? 0 }} laporan</p>
-                        @if ($canOpenAudit)
-                            <div class="eng-links"><a href="{{ route('lhps.index') }}" class="eng-link">Buka Laporan Audit <i class="fa-solid fa-arrow-right"></i></a></div>
-                        @endif
-                    </div>
-                    <div class="eng-module" data-state="{{ $stepState('Executive Summary') }}">
-                        <div class="eng-module-head"><span class="eng-step-no">{{ $stepNo('Executive Summary') }}</span>{!! $chip('Executive Summary') !!}</div>
-                        <p class="eng-module-name">{{ $stepNo('Executive Summary') }} · Executive Summary (EXSUM)</p>
-                        @if ($exsum ?? null)
-                            <p class="font-bold text-gray-900">{{ $exsum->nomor }}</p>
-                            <p class="text-xs text-gray-600">Status {{ $exsum->statusMeta()['label'] }} · {{ collect($exsum->ratingCounts())->map(fn ($n, $r) => $n.' '.$r)->implode(' · ') }}</p>
-                            @if ($canOpenAudit)
-                                <div class="eng-links"><a href="{{ route('exsums.show', $exsum) }}" class="eng-link">Buka EXSUM <i class="fa-solid fa-arrow-right"></i></a></div>
-                            @endif
-                        @elseif ($exsumApplies ?? false)
-                            <p class="text-xs text-gray-500">Ringkasan eksekutif PKPT untuk Direktur Utama, disusun Penanggung Jawab di menu Laporan Audit setelah LHP disetujui (rating temuan &amp; lesson learned). Tahap selesai saat EXSUM difinalkan.</p>
-                            @if ($canOpenAudit)
-                                <div class="eng-links"><a href="{{ route('lhps.index') }}" class="eng-link">Buka Laporan Audit <i class="fa-solid fa-arrow-right"></i></a></div>
-                            @endif
-                        @else
-                            <p class="text-xs text-gray-500">EXSUM hanya untuk audit PKPT. Jenis audit ini melewati tahap Executive Summary; tahap selesai bersama persetujuan LHP.</p>
-                        @endif
-                    </div>
-                    <div class="eng-module sm:col-span-2" data-state="{{ $stepState('Monitoring Tindak Lanjut') }}">
-                        <div class="eng-module-head"><span class="eng-step-no">{{ $stepNo('Monitoring Tindak Lanjut') }}</span>{!! $chip('Monitoring Tindak Lanjut') !!}</div>
-                        <p class="eng-module-name">{{ $stepNo('Monitoring Tindak Lanjut') }} · Monitoring Tindak Lanjut (MTL)</p>
-                        <p class="font-bold text-gray-900">{{ max(0, (int) ($findingStats->total ?? 0) - (int) ($findingStats->closed ?? 0)) }} rekomendasi terbuka</p>
-                        <div class="eng-links"><a href="{{ route('tindak-lanjut.index') }}" class="eng-link">Buka Follow Up <i class="fa-solid fa-arrow-right"></i></a></div>
-                    </div>
-                </div>
-            </section>
+            @include('audit-engagements.partials.modules')
         </div>
 
         <!-- Riwayat tahap -->

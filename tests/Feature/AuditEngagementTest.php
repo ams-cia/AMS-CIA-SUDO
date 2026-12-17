@@ -13,6 +13,7 @@ use App\Models\Recommendation;
 use App\Models\Spt;
 use App\Models\User;
 use App\Models\WorkCalendar;
+use App\Models\WorkingPaper;
 use Database\Seeders\AuditEngagementSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -209,6 +210,78 @@ class AuditEngagementTest extends TestCase
             ->assertJsonPath('plan.urls.engagement', route('audit-engagements.show', $engagement));
 
         $this->actingAs($user)->getJson(route('search', ['q' => 'AE-2026']))->assertJsonFragment(['key' => 'engagement']);
+    }
+
+    /** Panel "Keterkaitan dengan Modul Lain": progres dokumen, yang ditunggu, dan tautan langsung per tahap. */
+    public function test_related_modules_show_document_progress_and_who_is_awaited(): void
+    {
+        [$penanggungjawab, $penyelia, $ketua, $anggota, $outsider] = User::factory()->count(5)->create()->all();
+        $spt = Spt::create([
+            'nomor_surat' => 'CITILINK/JKTDZQG/ST-010/2026', 'perihal' => 'Audit', 'tanggal_surat' => '2026-09-23', 'lokasi' => 'Tangerang',
+            'department_id' => $this->department->id, 'audit_plan_id' => $this->plan->id, 'penanggungjawab_id' => $penanggungjawab->id,
+            'penyelia_id' => $penyelia->id, 'ketua_tim_id' => $ketua->id,
+            'menimbang' => '-', 'mengingat' => '-', 'memutuskan' => '-', 'status' => 'REVIEW',
+        ]);
+        $spt->anggotaTim()->attach($anggota->id);
+        $engagement = AuditEngagement::create($this->payload(['spt_id' => $spt->id]) + ['end_date' => '2027-02-01']);
+        $page = fn (User $user) => $this->actingAs($user)->get(route('audit-engagements.show', $engagement))->assertOk();
+        $row = fn (User $user, string $stage) => $page($user)->viewData('modules')->firstWhere('stage', $stage);
+
+        // SPT menunggu Penanggung Jawab: baginya "Giliran Anda"
+        $sptRow = $row($penanggungjawab, 'SPT');
+        $this->assertSame(['current', false, true, 'Menyetujui SPT.'], [$sptRow['state'], $sptRow['complete'], $sptRow['mine'], $sptRow['action']]);
+        $this->assertFalse($row($penyelia, 'SPT')['mine']);
+        $page($penanggungjawab)->assertSee('Giliran Anda')->assertSee('Belum ada rekomendasi');
+
+        // Audit Program: posisi = langkah yang belum selesai; disetujui Penyelia dihitung selesai disusun
+        $spt->update(['status' => 'APPROVED']);
+        $procedure = AuditProcedure::create([
+            'audit_engagement_id' => $engagement->id, 'area' => 'Area', 'objective' => 'Tujuan.', 'method' => 'Observation', 'sample_type' => 'Population', 'status' => 'Completed',
+        ]);
+        $this->assertSame([2, true], [$row($penyelia, 'Audit Program')['step'], $row($penyelia, 'Audit Program')['mine']]);
+        $procedure->update(['status' => 'Penyelia Reviewed']);
+        $ap = $row($penanggungjawab, 'Audit Program');
+        $this->assertSame(['1 prosedur · 1 selesai', 3, true], [$ap['headline'], $ap['step'], $ap['mine']]);
+        $procedure->update(['status' => 'Reviewed', 'signed_file_path' => 'ap.pdf']);
+        $this->assertSame([5, true, null], [$row($ketua, 'Audit Program')['step'], $row($ketua, 'Audit Program')['complete'], $row($ketua, 'Audit Program')['waiting']]);
+
+        // KKP: persetujuan per Judul KKP
+        $paper = WorkingPaper::create(['audit_engagement_id' => $engagement->id, 'wp_code' => 'KKP-2026-777', 'title' => 'KKP', 'area' => 'Area', 'prepared_date' => '2026-10-01', 'status' => 'In Progress']);
+        foreach (['approved', 'submitted', 'draft'] as $index => $status) {
+            $paper->sections()->create(['position' => $index + 1, 'title' => "Judul {$index}", 'review_status' => $status]);
+        }
+        $kkp = $row($ketua, 'KKP');
+        $this->assertSame([[1, 3, 'disetujui Ketua Tim'], 'Meninjau 1 Judul KKP.', true], [$kkp['meter'], $kkp['action'], $kkp['mine']]);
+
+        // Laporan sudah disusun sementara KKP & DTS belum tuntas: tahap dilewati tetapi diberi tanda
+        $approved = Finding::create(['title' => 'Temuan A', 'spt_id' => $spt->id, 'audit_engagement_id' => $engagement->id, 'department_id' => $this->department->id, 'severity' => 'CRITICAL', 'dts_stage' => 'Persetujuan', 'rekomendasi' => 'Perbaiki.']);
+        Finding::create(['title' => 'Temuan B', 'spt_id' => $spt->id, 'audit_engagement_id' => $engagement->id, 'department_id' => $this->department->id, 'severity' => 'LOW', 'dts_stage' => 'DTS']);
+        Finding::create(['title' => 'Temuan C', 'spt_id' => $spt->id, 'audit_engagement_id' => $engagement->id, 'department_id' => $this->department->id, 'severity' => 'LOW', 'dts_stage' => 'Ditolak']);
+        $lhp = Lhp::create(['spt_id' => $spt->id, 'nomor_lhp' => 'LHP-777', 'tanggal_lhp' => '2026-12-01', 'judul_lhp' => 'LHP', 'status' => 'DRAFT']);
+        $modules = $page($penyelia)->viewData('modules')->keyBy('code');
+        $this->assertSame(['KKP', 'DTS'], $modules->where('attention', true)->keys()->all());
+        $this->assertSame([[1, 2, 'disetujui Penyelia'], 'Meninjau 1 temuan.', true], [$modules['DTS']['meter'], $modules['DTS']['action'], $modules['DTS']['mine']]);
+        $this->assertSame([['Extreme', 1, 'red'], ['Low', 1, 'green'], ['Ditolak', 1, 'slate']], $modules['DTS']['facts']);
+        // Temuan belum menjadi rekomendasi sebelum Laporan bertanda tangan diunggah
+        $this->assertSame('Belum ada rekomendasi', $modules['MTL']['headline']);
+        $page($penyelia)->assertSee('2 belum tuntas')->assertSee('KKP-2026-777')->assertSee('LHP-777')
+            ->assertSee(route('working-papers.show', $paper), false)->assertSee(route('lhps.show', $lhp), false);
+
+        // Nama di luar SPT: jumlah tetap tampil, nomor dokumen, risiko, dan tautannya tidak
+        $page($outsider)->assertSee('3 temuan')->assertSee('1 laporan')->assertDontSee('KKP-2026-777')->assertDontSee('LHP-777')->assertDontSee('Extreme')
+            ->assertDontSee(route('working-papers.show', $paper), false)->assertDontSee(route('lhps.show', $lhp), false)->assertDontSee('Giliran Anda');
+
+        // Rekomendasi: terbuka, overdue, dan Closed dihitung dari menu Recommendations
+        foreach (['2026-01-31' => 'Open', '2030-01-31' => 'Closed'] as $target => $status) {
+            Recommendation::create(['finding_id' => $approved->id, 'recommendation' => 'Perbaiki.', 'priority' => 'High', 'pic' => 'VP', 'target_date' => $target, 'status' => $status]);
+        }
+        $mtl = $row($outsider, 'Monitoring Tindak Lanjut');
+        $this->assertSame(['1 rekomendasi terbuka', [1, 2, 'Closed'], true], [$mtl['headline'], $mtl['meter'], $mtl['late']]);
+
+        // Desk Audit tidak memakai EXSUM: tahapnya dilewati
+        $spt->update(['tipe_spt' => 'DA-002SPT']);
+        $this->assertTrue($row($penyelia, 'Executive Summary')['skipped']);
+        $page($penyelia)->assertSee('Dilewati')->assertSee('EXSUM hanya untuk audit PKPT.');
     }
 
     public function test_only_admin_edits_and_deletes_engagement(): void

@@ -6,12 +6,12 @@ use App\Models\AuditEngagement;
 use App\Models\AuditPlan;
 use App\Models\Department;
 use App\Models\Exsum;
-use App\Models\Finding;
 use App\Models\Spt;
 use App\Models\User;
 use App\Notifications\AuditActivity;
 use App\Services\CalendarNotAvailableException;
 use App\Services\WorkDayCalculator;
+use App\Support\EngagementModules;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -186,27 +186,15 @@ class AuditEngagementController extends Controller
         return $validated;
     }
 
-    public function show(AuditEngagement $auditEngagement): View
+    public function show(Request $request, AuditEngagement $auditEngagement): View
     {
-        $auditEngagement->load(['auditPlan', 'department', 'lead', 'creator']);
-        $spt = $auditEngagement->spt()->withCount(['findings', 'lhps'])->first();
-        $procedureStats = $auditEngagement->procedures()->selectRaw('status, COUNT(*) as total')->groupBy('status')->pluck('total', 'status');
-        $paperStats = $auditEngagement->workingPapers()->selectRaw('status, COUNT(*) as total')->groupBy('status')->pluck('total', 'status');
-
-        // Temuan engagement (DTS) — termasuk temuan lama yang hanya terhubung melalui SPT
-        $findingQuery = Finding::query()->where(fn ($q) => $q->where('audit_engagement_id', $auditEngagement->id)
-            ->when($spt, fn ($q) => $q->orWhere(fn ($q) => $q->whereNull('audit_engagement_id')->where('spt_id', $spt->id))));
-        $findings = $findingQuery->selectRaw("COUNT(*) as total, SUM(CASE WHEN status = 'CLOSED' THEN 1 ELSE 0 END) as closed, SUM(CASE WHEN tanggapan_auditee IS NOT NULL AND tanggapan_auditee <> '' THEN 1 ELSE 0 END) as responded")->first();
+        $auditEngagement->load(['auditPlan', 'department', 'lead', 'creator', 'spt']);
 
         return view('audit-engagements.show', [
             'engagement' => $auditEngagement,
-            'spt' => $spt,
-            'findingStats' => $findings,
-            'procedureStats' => $procedureStats,
-            'paperStats' => $paperStats,
-            // EXSUM hanya PKPT (null = jenis audit ini melewati tahap EXSUM)
-            'exsumApplies' => Exsum::appliesToSpt($spt),
-            'exsum' => $spt && Exsum::ready() ? Exsum::where('spt_id', $spt->id)->first() : null,
+            'modules' => (new EngagementModules($auditEngagement, $request->user()))->rows(),
+            // EXSUM hanya PKPT (jenis audit lain melewati tahap EXSUM)
+            'exsumApplies' => Exsum::appliesToSpt($auditEngagement->spt),
         ]);
     }
 }

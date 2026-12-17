@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Executive Summary (EXSUM) format resmi DA-010 untuk Direktur Utama — hanya audit PKPT (SPT DA-001SPT, portal Reguler).
@@ -101,15 +103,15 @@ class Exsum extends Model
         if (static::$ready !== null) {
             return static::$ready;
         }
-        if (\Illuminate\Support\Facades\Cache::get('exsum:ready')) {
+        if (Cache::get('exsum:ready')) {
             return static::$ready = true;
         }
         try {
-            $ready = \Illuminate\Support\Facades\Schema::hasTable('exsums') && \Illuminate\Support\Facades\Schema::hasTable('exsum_items');
+            $ready = Schema::hasTable('exsums') && Schema::hasTable('exsum_items');
         } catch (\Throwable) {
             $ready = false;
         }
-        $ready ? \Illuminate\Support\Facades\Cache::forever('exsum:ready', true) : null;
+        $ready ? Cache::forever('exsum:ready', true) : null;
 
         return static::$ready = $ready;
     }

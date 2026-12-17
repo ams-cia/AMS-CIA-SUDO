@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Exsum;
 use App\Models\Finding;
 use App\Models\Lhp;
 use App\Models\Spt;
@@ -11,6 +12,7 @@ use App\Support\AuditTrail;
 use App\Support\RichText;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -27,7 +29,7 @@ class LhpController extends Controller
     {
         $user = $request->user();
         // exsum.items: panel EXSUM saat nomor Laporan PKPT diklik
-        $lhps = Lhp::with(['spt.department', 'spt.penanggungjawab', 'creator', 'approver', ...(\App\Models\Exsum::ready() ? ['exsum.items'] : [])])
+        $lhps = Lhp::with(['spt.department', 'spt.penanggungjawab', 'creator', 'approver', ...(Exsum::ready() ? ['exsum.items'] : [])])
             ->visibleTo($user)->latest()->get();
 
         return view('lhp.index', [
@@ -399,7 +401,7 @@ class LhpController extends Controller
     {
         abort_unless($lhp->canUploadSigned($request->user()), 403, 'Laporan bertanda tangan diunggah oleh Penyelia SPT setelah Laporan disetujui Penanggungjawab.');
         $types = strtoupper(implode(', ', Lhp::SIGNED_TYPES));
-        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
+        $validator = Validator::make($request->all(), [
             'signed_file' => ['required', 'file', 'max:10240', 'mimes:'.implode(',', Lhp::SIGNED_TYPES)],
         ], [
             'signed_file.required' => 'Pilih file Laporan Audit yang sudah ditandatangani.',

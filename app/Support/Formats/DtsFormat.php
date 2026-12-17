@@ -4,6 +4,7 @@ namespace App\Support\Formats;
 
 use App\Models\AuditEngagement;
 use App\Models\Finding;
+use App\Support\RichText;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 
@@ -182,7 +183,7 @@ class DtsFormat extends FormatType
             'exposure' => $value($item->exposure_label, 'exposure'),
             'pic' => $value($item->pic, 'pic'),
             // Isian editor (HTML: tabel, gambar/chart) tampil apa adanya; teks polos lama tetap dengan baris barunya
-            default => in_array($field, Finding::RICH_FIELDS, true) && \App\Support\RichText::isHtml($item->{$field})
+            default => in_array($field, Finding::RICH_FIELDS, true) && RichText::isHtml($item->{$field})
                 ? Value::html($item->documentHtml($field)->toHtml(), ['data-dts-field' => $field])
                 : Value::text($item->{$field}, ['data-dts-field' => $field, 'class' => 'fmt-pre'], true),
         };

@@ -76,13 +76,6 @@ class Portal
         return static::$ready = $ready;
     }
 
-    /** Lupakan hasil pengecekan kolom (dipakai tes / setelah migration). */
-    public static function flushReady(): void
-    {
-        static::$ready = null;
-        Cache::forget('portal:ready');
-    }
-
     /** Portal untuk dokumen baru (bawaan reguler bila tidak ada sesi). */
     public static function forNew(): string
     {

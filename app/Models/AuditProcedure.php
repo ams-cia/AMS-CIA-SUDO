@@ -267,14 +267,6 @@ class AuditProcedure extends Model
         return in_array($this->status, ['Completed', 'Penyelia Reviewed', 'Reviewed'], true);
     }
 
-    /** Status berikutnya pada alur kerja (null = sudah ditinjau). */
-    public function nextStatus(): ?string
-    {
-        $keys = array_keys(self::STATUSES);
-
-        return $keys[array_search($this->status, $keys, true) + 1] ?? null;
-    }
-
     /** Selesai (Completed): disetujui Penanggungjawab dan Audit Program bertanda tangan sudah diunggah Ketua Tim. */
     public function isSigned(): bool
     {

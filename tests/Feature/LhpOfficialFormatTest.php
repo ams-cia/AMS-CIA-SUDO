@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\AuditEngagement;
 use App\Models\AuditProcedure;
 use App\Models\Department;
+use App\Models\Directorate;
 use App\Models\Finding;
 use App\Models\Lhp;
 use App\Models\Recommendation;
@@ -392,7 +393,7 @@ class LhpOfficialFormatTest extends TestCase
     public function test_mtl_lists_approved_findings_per_block_and_review_attaches_the_signed_spt(): void
     {
         $approved = Finding::sole();
-        $approved->directorates()->sync([\App\Models\Directorate::where('code', 'DO')->value('id')]);
+        $approved->directorates()->sync([Directorate::where('code', 'DO')->value('id')]);
         $recommendation = Recommendation::createFromFinding($approved->load('department'));
         // Status & keterangan tindak lanjut dari BATL (diterapkan ke rekomendasi)
         $recommendation->update(['status' => 'In Progress', 'progress_note' => 'Estimasi anggaran sedang disusun.']);

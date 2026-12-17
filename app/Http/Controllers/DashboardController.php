@@ -7,6 +7,8 @@ use App\Models\AuditPlan;
 use App\Models\Finding;
 use App\Models\RiskAssessment;
 use App\Models\RiskLevel;
+use App\Models\User;
+use App\Support\AuditAccess;
 use App\Support\PendingApprovals;
 use App\Support\Risk\RiskAccess;
 use App\Support\Risk\RiskStatistics;
@@ -17,7 +19,8 @@ use Illuminate\View\View;
 /**
  * Dashboard utama: seluruh angka, grafik, dan daftar diambil dari data modul
  * (Annual Audit, Daftar Temuan Sementara, Risk Assessment), bukan angka contoh.
- * Angka & grafik temuan hanya mencakup temuan dari SPT yang mencantumkan nama user (Super Admin: semua).
+ * Seluruh angka Annual Audit, engagement, dan temuan hanya mencakup audit yang mencantumkan nama user di SPT-nya
+ * (Super Admin: semua), sehingga setiap kartu sinkron dengan kartu lainnya dan dengan menu dokumen audit.
  */
 class DashboardController extends Controller
 {
@@ -26,15 +29,16 @@ class DashboardController extends Controller
 
     public function __invoke(Request $request): View
     {
-        $years = AuditPlan::query()->distinct()->orderByDesc('fiscal_year')->pluck('fiscal_year')
+        $user = $request->user();
+        $years = AuditPlan::query()->involving($user)->distinct()->orderByDesc('fiscal_year')->pluck('fiscal_year')
             ->push((int) now()->year)->unique()->sortDesc()->values();
         // Default: semua tahun (null); dropdown memfilter ke satu tahun
         $year = $years->contains((int) $request->query('year')) ? (int) $request->query('year') : null;
 
-        $plans = AuditPlan::with(['division', 'engagements'])->when($year, fn ($query) => $query->where('fiscal_year', $year))
+        $plans = AuditPlan::with(['division', 'engagements'])->involving($user)->when($year, fn ($query) => $query->where('fiscal_year', $year))
             ->where('status', '!=', 'Cancelled')->get();
         // Temuan hanya yang boleh dibuka user (nama di SPT-nya; Super Admin semua), sama dengan menu Daftar Temuan Sementara
-        $findings = Finding::visibleTo($request->user())->with(['department', 'recommendations'])->get();
+        $findings = Finding::visibleTo($user)->with(['department', 'recommendations'])->get();
 
         $followUp = $findings->groupBy(fn (Finding $finding) => $finding->follow_up_status)->map->count();
         $closed = (int) ($followUp['Closed'] ?? 0);
@@ -45,6 +49,8 @@ class DashboardController extends Controller
         $completed = $plans->where('status', 'Completed')->count();
 
         return view('dashboard', [
+            // Angka dibatasi pada audit user (false untuk Super Admin: seluruh audit)
+            'ownOnly' => ! AuditAccess::seesAll($user),
             'year' => $year,
             'years' => $years,
             'yearLabel' => $year ? "tahun {$year}" : 'semua tahun',
@@ -76,7 +82,7 @@ class DashboardController extends Controller
             'overdueList' => $overdue
                 ->sortByDesc(fn (Finding $finding) => $finding->target_selesai ? $finding->target_selesai->diffInDays(today()) : -1)
                 ->take(5)->values(),
-            'upcomingPlans' => AuditPlan::with('division')
+            'upcomingPlans' => AuditPlan::with('division')->involving($user)
                 ->whereDate('start_date', '>=', today())
                 ->whereNotIn('status', ['Completed', 'Cancelled'])
                 ->orderBy('start_date')->orderBy('nomor_pkpt')
@@ -85,27 +91,41 @@ class DashboardController extends Controller
             'risk' => $this->riskHeatmap($request, $year),
 
             // Widget: alur engagement per tahap & dokumen yang menunggu persetujuan user (sama dengan badge sidebar)
-            'pipeline' => $this->pipeline($year),
+            'pipeline' => $this->pipeline($user, $year),
             'pendingList' => $this->pendingList($request),
         ]);
     }
 
     /**
-     * Engagement per tahap alur audit (SPT → … → MTL → Closed). Tahun terpilih mengikuti tahun Annual Audit-nya
+     * Engagement user (namanya ada di SPT-nya; Super Admin semua) per tahap alur audit (SPT → … → MTL → Closed). Tahun terpilih mengikuti tahun Annual Audit-nya
      * (sama dengan kartu Annual Audit); engagement tanpa Annual Audit memakai tanggal mulai.
+     *
+     * Bentuk corong: count = engagement yang SUDAH MENCAPAI tahap itu (tahap saat ini >= tahap tsb), sehingga
+     * engagement di LHA ikut terhitung di KKP & DTS. current = engagement yang sedang berada di tahap itu.
      */
-    private function pipeline(?int $year): array
+    private function pipeline(User $user, ?int $year): array
     {
-        $counts = AuditEngagement::query()
+        $current = AuditEngagement::openTo($user)
             ->when($year, fn ($query) => $query->where(fn ($q) => $q->whereHas('auditPlan', fn ($plan) => $plan->where('fiscal_year', $year))
                 ->orWhere(fn ($q) => $q->whereNull('audit_plan_id')->whereYear('start_date', $year))))
             ->pluck('current_stage')->countBy();
-        $stages = collect(AuditEngagement::STAGES)
-            ->map(fn (array $meta, string $key) => ['key' => $key, 'code' => $meta['code'], 'label' => $meta['label'], 'count' => (int) ($counts[$key] ?? 0)])
-            ->push(['key' => AuditEngagement::CLOSED, 'code' => 'CLOSED', 'label' => 'Closed', 'count' => (int) ($counts[AuditEngagement::CLOSED] ?? 0)])
-            ->values();
+        $order = AuditEngagement::stageOptions();
+        $reached = static fn (int $index): int => (int) collect($order)
+            ->slice($index)->sum(fn (string $stage) => (int) ($current[$stage] ?? 0));
+        $stages = collect($order)->values()->map(fn (string $key, int $index) => [
+            'key' => $key,
+            'code' => $key === AuditEngagement::CLOSED ? 'CLOSED' : AuditEngagement::STAGES[$key]['code'],
+            'label' => $key === AuditEngagement::CLOSED ? 'Closed' : AuditEngagement::STAGES[$key]['label'],
+            'count' => $reached($index),
+            'current' => (int) ($current[$key] ?? 0),
+        ]);
 
-        return ['stages' => $stages->all(), 'total' => $stages->sum('count'), 'max' => max(1, (int) $stages->max('count'))];
+        return [
+            'stages' => $stages->all(),
+            'total' => (int) $current->sum(),
+            'max' => max(1, (int) $stages->max('count')),
+            'maxCurrent' => (int) $stages->max('current'),
+        ];
     }
 
     /** Dokumen yang menunggu persetujuan / tinjauan user per menu (App\Support\PendingApprovals, sudah di-cache). */

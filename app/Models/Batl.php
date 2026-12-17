@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\SptApprovalDocument;
 use App\Support\AuditTrail;
+use App\Support\RichText;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -137,7 +138,7 @@ class Batl extends Model
                 $first = $recommendations->first();
                 $texts = $recommendations->isNotEmpty()
                     ? $recommendations->pluck('recommendation')->all()
-                    : array_filter([\App\Support\RichText::plain($finding->rekomendasi)]);
+                    : array_filter([RichText::plain($finding->rekomendasi)]);
 
                 return [
                     'finding_id' => $finding->id,

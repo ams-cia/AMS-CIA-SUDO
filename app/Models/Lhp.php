@@ -22,8 +22,8 @@ use Illuminate\Support\Collection;
 class Lhp extends Model
 {
     use BelongsToPortal;
-    use SptApprovalDocument;
     use RestrictedToSpt;
+    use SptApprovalDocument;
     use SyncsEngagementStage;
 
     /** Engagement SPT ini; tahapnya disinkronkan saat LHP disimpan (LHP disusun → LHA, disetujui → MTL). */

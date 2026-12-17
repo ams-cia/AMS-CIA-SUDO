@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AuditEngagement;
 use App\Models\Department;
 use App\Models\Finding;
 use App\Models\Spt;
@@ -77,7 +78,7 @@ class SptReviewTest extends TestCase
         $this->spt->refresh();
         $this->assertSame(['APPROVED', $this->approver->id], [$this->spt->status, $this->spt->approved_by]);
         // Engagement dibuat otomatis saat SPT disetujui, langsung di tahap Audit Program
-        $engagement = \App\Models\AuditEngagement::where('spt_id', $this->spt->id)->sole();
+        $engagement = AuditEngagement::where('spt_id', $this->spt->id)->sole();
         $this->assertSame(['Audit Program', 'Audit Review'], [$engagement->current_stage, $engagement->title]);
 
         $html = $this->actingAs($this->penyelia)->get(route('spt.show', $this->spt))->assertOk()

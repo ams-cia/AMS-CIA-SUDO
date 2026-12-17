@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Batl;
+use App\Models\BatlItem;
 use App\Models\Lhp;
 use App\Models\Spt;
 use App\Notifications\AuditActivity;
@@ -197,7 +198,7 @@ class BatlController extends Controller
     /**
      * Data form: baris Matriks Tindak Lanjut (sumber DTS/LHP + isian manual tersimpan / old()) dan LHP rujukan.
      *
-     * @param  Collection<int, \App\Models\BatlItem>  $saved
+     * @param  Collection<int, BatlItem>  $saved
      */
     private function formData(Batl $batl, ?Spt $spt, Collection $saved): array
     {

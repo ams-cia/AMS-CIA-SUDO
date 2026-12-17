@@ -8,8 +8,8 @@ use App\Models\Concerns\SyncsEngagementStage;
 use App\Support\RichText;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\HtmlString;
 use Illuminate\Support\Collection;
+use Illuminate\Support\HtmlString;
 
 /**
  * Temuan audit — Daftar Temuan Sementara (DTS, format DA-006DTS).
@@ -198,16 +198,6 @@ class Finding extends Model
         $recommendations = $this->relationLoaded('recommendations') ? $this->recommendations : $this->recommendations()->get();
 
         return $recommendations->contains(fn ($r) => $r->status !== 'Open') ? 'In Progress' : 'Open';
-    }
-
-    /** Nomor urut temuan dalam DTS engagement (kolom NO). */
-    public function getSequenceAttribute(): int
-    {
-        if (! $this->audit_engagement_id) {
-            return 1;
-        }
-
-        return static::where('audit_engagement_id', $this->audit_engagement_id)->where('id', '<=', $this->id)->count();
     }
 
     /** Pemegang peran DTS (dari SPT engagement; Ketua Tim jatuh ke Lead Auditor). */

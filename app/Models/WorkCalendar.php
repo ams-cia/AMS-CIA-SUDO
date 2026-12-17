@@ -34,11 +34,6 @@ class WorkCalendar extends Model
         ];
     }
 
-    public function isWorking(): bool
-    {
-        return $this->status === self::WORKING;
-    }
-
     /** Status bawaan tanggal berdasarkan harinya (Senin–Jumat kerja, Sabtu–Minggu weekend). */
     public static function defaultStatusFor(CarbonImmutable $date): string
     {
@@ -48,11 +43,6 @@ class WorkCalendar extends Model
     public static function dayNameFor(CarbonImmutable $date): string
     {
         return $date->locale('id')->dayName;
-    }
-
-    public static function hasYear(int $year): bool
-    {
-        return static::where('year', $year)->exists();
     }
 
     /**

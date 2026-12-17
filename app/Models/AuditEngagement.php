@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Models\Concerns\BelongsToPortal;
 use App\Notifications\AuditActivity;
 use App\Support\AuditAccess;
+use App\Support\RichText;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -337,7 +338,7 @@ class AuditEngagement extends Model
     public function getAuditProgramTitleAttribute(): ?string
     {
         $title = $this->procedures->sortBy('procedure_code')
-            ->map(fn (AuditProcedure $procedure) => trim(\App\Support\RichText::plain($procedure->area)))
+            ->map(fn (AuditProcedure $procedure) => trim(RichText::plain($procedure->area)))
             ->first(fn (string $area) => $area !== '');
 
         return $title ?: null;

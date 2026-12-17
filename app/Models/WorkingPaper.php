@@ -175,19 +175,6 @@ class WorkingPaper extends Model
         return RichText::render(RichText::templateFont($value), fn (string $ref) => $this->attachments->firstWhere('id', (int) $ref)?->viewerData());
     }
 
-    public function getExecutionLabelAttribute(): ?string
-    {
-        if (! $this->execution_start) {
-            return null;
-        }
-
-        $start = $this->execution_start->locale('id')->translatedFormat('d F Y');
-
-        return $this->execution_end && ! $this->execution_end->equalTo($this->execution_start)
-            ? $start.' s.d. '.$this->execution_end->locale('id')->translatedFormat('d F Y')
-            : $start;
-    }
-
     /** Hasil analisis sudah memuat unsur temuan (kondisi, kriteria, sebab, akibat, rekomendasi). */
     public function hasFindingElements(): bool
     {
@@ -336,12 +323,6 @@ class WorkingPaper extends Model
             $user->isAdministrator() => 'Admin',
             default => 'Pengguna',
         };
-    }
-
-    /** Hasil analisis salah satu bagian memuat unsur temuan. */
-    public function hasAnyFindingElements(): bool
-    {
-        return $this->sections->contains(fn (WorkingPaperSection $section) => $section->hasFindingElements());
     }
 
     /**

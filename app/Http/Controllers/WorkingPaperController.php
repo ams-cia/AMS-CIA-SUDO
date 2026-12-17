@@ -16,7 +16,6 @@ use App\Support\Portal;
 use App\Support\RichText;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -191,7 +190,6 @@ class WorkingPaperController extends Controller
 
             return $paper;
         });
-
 
         if ((int) $leaderId !== (int) $user->id) {
             (new AuditActivity(

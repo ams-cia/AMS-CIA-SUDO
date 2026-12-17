@@ -11,6 +11,7 @@ use App\Models\RiskAssessment;
 use App\Models\Spt;
 use App\Models\User;
 use App\Support\AuditReportBuilder;
+use App\Support\AuditReportVisuals;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -133,7 +134,7 @@ class AuditReportTest extends TestCase
         $index->assertSee(route('reports.flowchart', ['year' => 2026]), false);
 
         // Grafik temuan: severity dan status dari data DTS (2 temuan Finance)
-        $findings = (new \App\Support\AuditReportVisuals(2026, null))->charts('findings');
+        $findings = (new AuditReportVisuals(2026, null))->charts('findings');
         $severity = collect($findings['charts'])->firstWhere('id', 'finding-severity');
         $this->assertSame(2, array_sum(array_merge(...array_map(fn ($s) => $s['data'], $severity['series']))));
         $this->actingAs($this->user)->get(route('reports.visual', ['report' => 'findings', 'department' => $this->ops->id]))
@@ -157,7 +158,7 @@ class AuditReportTest extends TestCase
     {
         Finding::where('title', 'Duplikasi Pembayaran')->update(['classification' => 'Process']);
 
-        $visuals = new \App\Support\AuditReportVisuals(2026, null);
+        $visuals = new AuditReportVisuals(2026, null);
         $byRisk = collect($visuals->charts('findings')['charts'])->firstWhere('id', 'finding-classification');
         $this->assertSame(['Compliance', 'Process', 'Technology', 'People', 'Belum diklasifikasi'], $byRisk['labels']);
         $series = collect($byRisk['series'])->mapWithKeys(fn ($s) => [$s['name'] => $s['data']]);
@@ -181,13 +182,13 @@ class AuditReportTest extends TestCase
             'menimbang' => '-', 'mengingat' => '-', 'memutuskan' => '-', 'status' => 'APPROVED', 'created_by' => $this->user->id,
         ]);
 
-        $visuals = new \App\Support\AuditReportVisuals(2026, null);
+        $visuals = new AuditReportVisuals(2026, null);
         $here = collect($visuals->flow()['nodes'])->mapWithKeys(fn ($node) => [$node['key'] => $node['here'] ?? null]);
         $this->assertSame(['plan' => null, 'spt' => 0, 'ap' => 1, 'kkp' => 0, 'dts' => 0, 'lhp' => 0, 'mtl' => 0, 'closed' => null], $here->all());
 
         $chart = collect($visuals->charts('summary')['charts'])->firstWhere('id', 'summary-stage');
         $bars = array_combine($chart['labels'], $chart['series'][0]['data']);
-        $this->assertSame(1, $bars[\App\Models\AuditEngagement::stageMeta('Audit Program')['short']]);
+        $this->assertSame(1, $bars[AuditEngagement::stageMeta('Audit Program')['short']]);
         $this->assertSame(1, array_sum($bars));
         $this->assertStringContainsString('1 SPT sudah disetujui tetapi belum dibuatkan engagement', $chart['note']);
 

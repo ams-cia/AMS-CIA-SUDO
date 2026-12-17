@@ -75,7 +75,6 @@
         // Cincin besar bergaris (tick) untuk Audit Completion Rate
         $ticks = 60;
         $tickOn = (int) round($completionRate / 100 * $ticks);
-        $peakStage = collect($pipeline['stages'])->firstWhere('count', $pipeline['max']);
     @endphp
 
     <div class="ams-dashboard">
@@ -97,8 +96,13 @@
                     <h1 class="dash-hello">Selamat datang, <span>{{ $user->name }}</span></h1>
                     <p class="dash-hello-sub">
                         @if ($totalPlans)
-                            {{ ucfirst($yearLabel) }}, Internal Audit menyelesaikan <strong>{{ $completedPlans }}</strong> dari
-                            <strong>{{ $totalPlans }}</strong> Annual Audit.
+                            @if ($ownOnly)
+                                {{ ucfirst($yearLabel) }}, Anda terlibat di <strong>{{ $totalPlans }}</strong> Annual Audit,
+                                <strong>{{ $completedPlans }}</strong> di antaranya sudah selesai.
+                            @else
+                                {{ ucfirst($yearLabel) }}, Internal Audit menyelesaikan <strong>{{ $completedPlans }}</strong> dari
+                                <strong>{{ $totalPlans }}</strong> Annual Audit.
+                            @endif
                         @else
                             Belum ada Annual Audit untuk {{ $yearLabel }}.
                         @endif
@@ -168,19 +172,20 @@
                 </div>
                 <div class="flex items-end gap-2">
                     <span class="dash-big" data-countup="{{ $pipeline['total'] }}">{{ $pipeline['total'] }}</span>
-                    <span class="dash-big-unit">engagement<br>menurut tahap alur audit{{ $year ? ' · '.$year : '' }}</span>
+                    <span class="dash-big-unit">engagement{{ $ownOnly ? ' di SPT Anda' : '' }}<br>sudah mencapai tiap tahap{{ $year ? ' · '.$year : '' }}</span>
                 </div>
                 <div class="dash-stages">
                     @foreach ($pipeline['stages'] as $stage)
                         @php
                             $height = $stage['count'] ? max(16, (int) round($stage['count'] / $pipeline['max'] * 100)) : 8;
-                            $peak = $stage['count'] && $stage['count'] === $pipeline['max'];
+                            // Sorot tahap tempat engagement paling banyak berada saat ini
+                            $peak = $stage['current'] && $stage['current'] === $pipeline['maxCurrent'];
                         @endphp
-                        <div class="dash-stage {{ $peak ? 'is-peak' : '' }} {{ $stage['count'] ? '' : 'is-empty' }}" title="{{ $stage['label'] }}: {{ $stage['count'] }} engagement">
+                        <div class="dash-stage {{ $peak ? 'is-peak' : '' }} {{ $stage['count'] ? '' : 'is-empty' }}" title="{{ $stage['label'] }}: {{ $stage['count'] }} engagement sudah mencapai · {{ $stage['current'] }} saat ini di tahap ini">
                             <div class="dash-stage-track">
                                 <span style="height: {{ $height }}%">
                                     @if ($peak)
-                                        <em class="dash-stage-tag">{{ $stage['count'] }}</em>
+                                        <em class="dash-stage-tag" title="saat ini di tahap ini">{{ $stage['current'] }}</em>
                                     @endif
                                 </span>
                             </div>

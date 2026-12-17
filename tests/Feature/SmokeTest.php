@@ -6,9 +6,12 @@ use App\Models\AuditDocument;
 use App\Models\AuditEngagement;
 use App\Models\AuditPlan;
 use App\Models\AuditProcedure;
+use App\Models\BankDocument;
+use App\Models\BankDocumentCategory;
 use App\Models\Batl;
 use App\Models\Department;
 use App\Models\Directorate;
+use App\Models\DocumentFormat;
 use App\Models\Exsum;
 use App\Models\Finding;
 use App\Models\Lhp;
@@ -18,7 +21,9 @@ use App\Models\RiskImportLog;
 use App\Models\Spt;
 use App\Models\User;
 use App\Models\WorkingPaper;
+use App\Support\AuditBank;
 use App\Support\AuditReportBuilder;
+use App\Support\Formats\DocumentFormats;
 use Database\Seeders\AuditEngagementSeeder;
 use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\IamAuditSeeder;
@@ -97,11 +102,11 @@ class SmokeTest extends TestCase
         ])->assertSessionHasNoErrors();
 
         // Dokumen Audit Bank SPT (file versi aktif)
-        $bankDocument = \App\Models\BankDocument::create([
-            'spt_id' => $spt->id, 'category_id' => \App\Models\BankDocumentCategory::where('code', 'SOP')->value('id'),
+        $bankDocument = BankDocument::create([
+            'spt_id' => $spt->id, 'category_id' => BankDocumentCategory::where('code', 'SOP')->value('id'),
             'title' => 'SOP Pengadaan', 'created_by' => $admin->id,
         ]);
-        $bankVersion = \App\Support\AuditBank::storeVersion($bankDocument, UploadedFile::fake()->create('kkp-final.pdf', 20, 'application/pdf'), $admin);
+        $bankVersion = AuditBank::storeVersion($bankDocument, UploadedFile::fake()->create('kkp-final.pdf', 20, 'application/pdf'), $admin);
 
         $importLog = RiskImportLog::create([
             'file_name' => 'risiko.xlsx', 'total_rows' => 2, 'valid_rows' => 1, 'error_rows' => 1,
@@ -127,7 +132,7 @@ class SmokeTest extends TestCase
             'dataset' => 'users', // export Excel backend
             // Perubahan Format Surat (backend): cabang, jenis surat dengan draft, dan gambar format
             'group' => 'kkp',
-            'type' => tap('kkp', fn ($type) => \App\Models\DocumentFormat::create(\App\Support\Formats\DocumentFormats::type($type)->starter() + ['type' => $type, 'name' => 'Draft uji'])),
+            'type' => tap('kkp', fn ($type) => DocumentFormat::create(DocumentFormats::type($type)->starter() + ['type' => $type, 'name' => 'Draft uji'])),
             'name' => tap(str_repeat('a', 40).'.png', fn ($name) => Storage::disk('local')->put('format-images/'.$name, 'isi')),
             'document' => AuditDocument::firstOrFail()->id,
             // Revisi lama dokumen di menu Documents
@@ -151,7 +156,7 @@ class SmokeTest extends TestCase
             'log' => $importLog->id,
             'bankDocument' => $bankDocument->id,
             'version' => $bankVersion->id,
-            'category' => \App\Models\BankDocumentCategory::firstOrFail()->id,
+            'category' => BankDocumentCategory::firstOrFail()->id,
         ];
 
         return [$admin, $ids];

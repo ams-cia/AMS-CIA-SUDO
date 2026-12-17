@@ -8,6 +8,7 @@ use App\Support\OfficeEngine;
 use App\Support\OfficeFile;
 use App\Support\OfficeFonts;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -48,7 +49,7 @@ class OfficeEngineTest extends TestCase
             $this->assertStringEndsWith('/vendor/onlyoffice/'.OfficeEngine::VERSION.'/', $config['engine']);
             $this->assertSame($this->user->id, $config['userId']);
         }
-        \Illuminate\Support\Facades\File::deleteDirectory($public);
+        File::deleteDirectory($public);
     }
 
     public function test_install_refuses_files_whose_checksum_does_not_match(): void
@@ -59,8 +60,8 @@ class OfficeEngineTest extends TestCase
 
         $this->artisan('office:install', ['--from' => $from])->expectsOutputToContain('Checksum onlyoffice-editor.zip tidak cocok')->assertFailed();
         $this->assertFalse(OfficeEngine::installed());
-        \Illuminate\Support\Facades\File::deleteDirectory($public);
-        \Illuminate\Support\Facades\File::deleteDirectory($from);
+        File::deleteDirectory($public);
+        File::deleteDirectory($from);
     }
 
     public function test_licensed_fonts_are_never_installed(): void

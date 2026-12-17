@@ -10,18 +10,19 @@ use App\Http\Controllers\AuditProgramController;
 use App\Http\Controllers\AuditProgramReviewController;
 use App\Http\Controllers\AuditReportController;
 use App\Http\Controllers\Backend\DocumentFormatController;
+use App\Http\Controllers\Backend\ExportController;
 use App\Http\Controllers\Backend\RoleController;
 use App\Http\Controllers\Backend\UserController;
 use App\Http\Controllers\BatlController;
 use App\Http\Controllers\DashboardController;
-use App\Http\Controllers\DocumentEditorController;
-use App\Http\Controllers\DocumentFileController;
 use App\Http\Controllers\DepartmentController;
 use App\Http\Controllers\DirectorateController;
+use App\Http\Controllers\DocumentEditorController;
+use App\Http\Controllers\DocumentFileController;
+use App\Http\Controllers\ExsumController;
 use App\Http\Controllers\FindingBankController;
 use App\Http\Controllers\FindingController;
 use App\Http\Controllers\GlobalSearchController;
-use App\Http\Controllers\ExsumController;
 use App\Http\Controllers\LhpController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PenanggungjawabController;
@@ -111,7 +112,7 @@ Route::middleware(['auth', 'can:manage-system'])->prefix('backend')->name('backe
         Route::post('/{type}/gambar', 'image')->name('image');
     });
     // Export Excel data backend: users, departments, directorates, structure-changes, roles, calendar, risk-levels, atau all
-    Route::get('/export/{dataset}', App\Http\Controllers\Backend\ExportController::class)->where('dataset', '[a-z-]+')->name('export');
+    Route::get('/export/{dataset}', ExportController::class)->where('dataset', '[a-z-]+')->name('export');
 });
 
 Route::middleware('auth')->group(function () {

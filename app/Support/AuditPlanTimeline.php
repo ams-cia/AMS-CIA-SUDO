@@ -4,7 +4,6 @@ namespace App\Support;
 
 use App\Models\AuditEngagement;
 use App\Models\AuditPlan;
-use App\Models\Department;
 use App\Models\User;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;

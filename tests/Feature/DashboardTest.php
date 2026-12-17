@@ -2,11 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Models\AuditEngagement;
 use App\Models\AuditPlan;
 use App\Models\Department;
 use App\Models\Finding;
 use App\Models\RiskAssessment;
+use App\Models\Spt;
 use App\Models\User;
+use App\Support\PendingApprovals;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -75,7 +78,9 @@ class DashboardTest extends TestCase
         $kpi = fn ($response) => array_map(fn ($key) => $response->viewData($key), ['totalPlans', 'completedPlans', 'ongoingPlans', 'plannedPlans', 'completionRate', 'averageProgress']);
 
         // Default: semua tahun (di luar yang dibatalkan) dan grafik per tahun
-        $all = $this->actingAs($this->user)->get(route('dashboard'))->assertOk()
+        // Angka seluruh audit = Super Admin (user lain hanya audit di SPT-nya, lihat tes cakupan di bawah)
+        $admin = $this->superAdmin();
+        $all = $this->actingAs($admin)->get(route('dashboard'))->assertOk()
             ->assertViewHas('year', null)
             ->assertSee('<option value="" selected>Semua Tahun</option>', false)
             ->assertSee('Annual Audit per Tahun')->assertDontSee('Annual Audit per Bulan');
@@ -86,24 +91,26 @@ class DashboardTest extends TestCase
         );
 
         // Tahun di luar pilihan dianggap semua tahun
-        $this->assertNull($this->actingAs($this->user)->get(route('dashboard', ['year' => 1990]))->viewData('year'));
+        $this->assertNull($this->actingAs($admin)->get(route('dashboard', ['year' => 1990]))->viewData('year'));
 
         // Filter tahun lewat dropdown: Annual Audit 2026 di luar yang dibatalkan, grafik per bulan
-        $response = $this->actingAs($this->user)->get(route('dashboard', ['year' => 2026]))->assertOk()
+        $response = $this->actingAs($admin)->get(route('dashboard', ['year' => 2026]))->assertOk()
             ->assertSee('<option value="2026" selected>2026</option>', false)
             ->assertSee('Annual Audit per Bulan &mdash; 2026', false);
         $this->assertSame([4, 1, 1, 2, 25, 35], $kpi($response));
 
-        // Temuan hanya dihitung bagi nama di SPT-nya (dan Super Admin): user ini tidak ada di SPT mana pun
+        // User yang tidak ada di SPT mana pun: seluruh kartu nol
         $findingStats = fn ($response) => array_map(fn ($key) => $response->viewData($key), ['totalFindings', 'openFindings', 'highCriticalFindings', 'highCriticalOverdue', 'overdueFindings', 'closedFindings', 'closureRate']);
-        $this->assertSame([0, 0, 0, 0, 0, 0, 0], $findingStats($response));
-        $this->assertSame(['Open' => 0, 'In Progress' => 0, 'Overdue' => 0, 'Closed' => 0], $response->viewData('statusChart'));
+        $outsider = $this->actingAs($this->user)->get(route('dashboard', ['year' => 2026]));
+        $this->assertSame([0, 0, 0, 0, 0, 0], $kpi($outsider));
+        $this->assertSame([0, 0, 0, 0, 0, 0, 0], $findingStats($outsider));
+        $this->assertSame(['Open' => 0, 'In Progress' => 0, 'Overdue' => 0, 'Closed' => 0], $outsider->viewData('statusChart'));
+        $this->assertSame([0, 0], [$outsider->viewData('overdueList')->count(), $outsider->viewData('upcomingPlans')->count()]);
 
         // Super Admin: 4 total, 1 closed, 3 belum closed (2 di antaranya terlambat dan berisiko tinggi)
-        $admin = $this->actingAs($this->superAdmin())->get(route('dashboard', ['year' => 2026]));
-        $this->assertSame([4, 3, 2, 2, 2, 1, 25], $findingStats($admin));
-        $this->assertSame(['Extreme' => 0, 'High' => 3, 'Medium' => 1, 'Low' => 0], $admin->viewData('severityChart'));
-        $this->assertSame(['Open' => 1, 'In Progress' => 0, 'Overdue' => 2, 'Closed' => 1], $admin->viewData('statusChart'));
+        $this->assertSame([4, 3, 2, 2, 2, 1, 25], $findingStats($response));
+        $this->assertSame(['Extreme' => 0, 'High' => 3, 'Medium' => 1, 'Low' => 0], $response->viewData('severityChart'));
+        $this->assertSame(['Open' => 1, 'In Progress' => 0, 'Overdue' => 2, 'Closed' => 1], $response->viewData('statusChart'));
 
         // Grafik bulanan: Januari 1 selesai, Maret 1 berjalan, November & Desember masing-masing 1 direncanakan
         $monthly = $response->viewData('planChart');
@@ -114,9 +121,6 @@ class DashboardTest extends TestCase
         $this->assertSame(0, array_sum($monthly['completed']) + array_sum($monthly['in_progress']) + array_sum($monthly['planned']) - 4);
 
         // Daftar bawah: temuan terlambat (yang paling lama lebih dulu) dan Annual Audit yang akan dimulai
-        // Judul temuan juga hanya bagi nama di SPT-nya (dan Super Admin)
-        $this->assertSame([], $response->viewData('overdueList')->all());
-        $response = $this->actingAs($this->superAdmin())->get(route('dashboard', ['year' => 2026]));
         $this->assertSame(['Temuan kritis terlambat', 'Temuan tinggi terlambat'], $response->viewData('overdueList')->pluck('title')->all());
         $this->assertSame(['AP-2026-003', 'AP-2026-004'], $response->viewData('upcomingPlans')->pluck('nomor_pkpt')->all());
 
@@ -127,7 +131,7 @@ class DashboardTest extends TestCase
             ->assertDontSee('Excessive User Privileges in Core System'); // data contoh lama
 
         // Pilihan tahun
-        $previous = $this->actingAs($this->user)->get(route('dashboard', ['year' => 2025]));
+        $previous = $this->actingAs($admin)->get(route('dashboard', ['year' => 2025]));
         $this->assertSame([1, 100], [$previous->viewData('totalPlans'), $previous->viewData('completionRate')]);
     }
 
@@ -148,17 +152,17 @@ class DashboardTest extends TestCase
 
     public function test_dashboard_progress_and_pipeline_follow_engagements(): void
     {
-        $spt = fn (string $no, AuditPlan $plan, string $status) => \App\Models\Spt::create([
+        $spt = fn (string $no, AuditPlan $plan, string $status) => Spt::create([
             'nomor_surat' => $no, 'perihal' => $plan->title, 'tanggal_surat' => '2025-12-20', 'tanggal_mulai' => '2026-01-05', 'lokasi' => 'Tangerang',
             'department_id' => $this->finance->id, 'audit_plan_id' => $plan->id, 'penanggungjawab_id' => $this->user->id, 'menimbang' => '-', 'mengingat' => '-', 'memutuskan' => '-', 'status' => $status,
         ]);
         $running = $this->plan('AA-2026-001', 'Planned', '2026-01-05');
         $reporting = $this->plan('AA-2026-002', 'Planned', '2026-02-01');
         $approvedOnly = $this->plan('AA-2026-003', 'Planned', '2026-03-01');
-        $this->plan('AA-2026-004', 'Planned', '2026-12-01');
+        $this->plan('AA-2026-004', 'Planned', '2026-12-01')->update(['penyelia_id' => $this->user->id]); // belum ada SPT: nama pada Annual Audit
 
-        \App\Models\AuditEngagement::ensureForSpt($spt('ST-1', $running, 'APPROVED'));                     // tahap Audit Program
-        \App\Models\AuditEngagement::ensureForSpt($spt('ST-2', $reporting, 'APPROVED'))->forceFill(['current_stage' => 'LHA'])->save();
+        AuditEngagement::ensureForSpt($spt('ST-1', $running, 'APPROVED'));                     // tahap Audit Program
+        AuditEngagement::ensureForSpt($spt('ST-2', $reporting, 'APPROVED'))->forceFill(['current_stage' => 'LHA'])->save();
         $spt('ST-3', $approvedOnly, 'APPROVED');                                                          // data lama: belum ada engagement
 
         // Annual Audit ikut engagement: tahun SPT 2025 tidak memindahkan engagement dari tahun Annual Audit 2026
@@ -170,9 +174,9 @@ class DashboardTest extends TestCase
 
         // Perintah pelengkap: SPT APPROVED tanpa engagement dibuatkan engagement → Annual Audit-nya In Progress
         $this->artisan('engagements:sync-spt', ['--dry-run' => true])->expectsOutputToContain('ST-3')->assertSuccessful();
-        $this->assertSame(2, \App\Models\AuditEngagement::count());
+        $this->assertSame(2, AuditEngagement::count());
         $this->artisan('engagements:sync-spt')->assertSuccessful();
-        $this->assertSame(['In Progress', 3], [$approvedOnly->fresh()->status, \App\Models\AuditEngagement::count()]);
+        $this->assertSame(['In Progress', 3], [$approvedOnly->fresh()->status, AuditEngagement::count()]);
         $this->artisan('engagements:sync-spt')->expectsOutput('Seluruh SPT APPROVED sudah memiliki engagement.')->assertSuccessful();
 
         $response = $this->actingAs($this->user)->get(route('dashboard', ['year' => 2026]));
@@ -188,26 +192,63 @@ class DashboardTest extends TestCase
 
         // Engagement per tahap alur (urut SPT → … → MTL → Closed)
         foreach (['Audit Program', 'Audit Program', 'DTS', 'Closed'] as $i => $stage) {
-            $engagement = \App\Models\AuditEngagement::create([
+            $engagement = AuditEngagement::create([
                 'title' => "Engagement {$i}", 'department_id' => $this->finance->id, 'start_date' => '2026-03-01', 'end_date' => '2026-06-30',
+                'lead_auditor_id' => $this->user->id,
             ]);
             $engagement->forceFill(['current_stage' => $stage])->saveQuietly();
         }
         // SPT menunggu persetujuan user sebagai Penanggungjawab → muncul di "Menunggu Persetujuan Anda"
-        \App\Models\Spt::create([
+        Spt::create([
             'nomor_surat' => 'CITILINK/JKTDZQG/ST-901/2026', 'perihal' => 'Uji', 'tanggal_surat' => '2026-03-01', 'lokasi' => 'Tangerang',
             'department_id' => $this->finance->id, 'penanggungjawab_id' => $this->user->id,
             'menimbang' => '-', 'mengingat' => '-', 'memutuskan' => '-', 'status' => 'REVIEW', 'created_by' => $this->user->id,
         ]);
-        \App\Support\PendingApprovals::flush();
+        PendingApprovals::flush();
 
         $response = $this->actingAs($this->user)->get(route('dashboard'))->assertOk();
         $pipeline = $response->viewData('pipeline');
         $this->assertSame(['SPT', 'AP', 'KKP', 'DTS', 'LHA', 'EXSUM', 'MTL', 'CLOSED'], array_column($pipeline['stages'], 'code'));
-        $this->assertSame([0, 2, 0, 1, 0, 0, 0, 1], array_column($pipeline['stages'], 'count'));
-        $this->assertSame([4, 2], [$pipeline['total'], $pipeline['max']]);
+        // count = sudah mencapai tahap itu (corong); current = sedang berada di tahap itu
+        $this->assertSame([4, 4, 2, 2, 1, 1, 1, 1], array_column($pipeline['stages'], 'count'));
+        $this->assertSame([0, 2, 0, 1, 0, 0, 0, 1], array_column($pipeline['stages'], 'current'));
+        $this->assertSame([4, 4, 2], [$pipeline['total'], $pipeline['max'], $pipeline['maxCurrent']]);
+        $response->assertSee('sudah mencapai tiap tahap');
         $pending = $response->viewData('pendingList');
         $this->assertSame([1, 'Surat Perintah Tugas', route('spt.index')], [$pending['total'], $pending['items'][0]['menu'], $pending['items'][0]['url']]);
         $response->assertSee('1 menunggu persetujuan Anda')->assertDontSee('Tidak ada dokumen yang menunggu persetujuan Anda.');
+    }
+
+    public function test_every_card_only_counts_audits_naming_the_user_on_the_spt(): void
+    {
+        $member = User::factory()->create();
+        $colleague = User::factory()->create();
+        $audit = function (string $no, User $anggota, string $stage) {
+            $plan = $this->plan("AA-2026-{$no}", 'In Progress', '2026-11-01');
+            $spt = Spt::create([
+                'nomor_surat' => "ST-{$no}", 'perihal' => $plan->title, 'tanggal_surat' => '2026-01-05', 'tanggal_mulai' => '2026-01-05', 'lokasi' => 'Tangerang',
+                'department_id' => $this->finance->id, 'audit_plan_id' => $plan->id, 'penanggungjawab_id' => $this->user->id, 'menimbang' => '-', 'mengingat' => '-', 'memutuskan' => '-', 'status' => 'APPROVED',
+            ]);
+            $spt->anggotaTim()->attach($anggota);
+            AuditEngagement::ensureForSpt($spt)->forceFill(['current_stage' => $stage])->saveQuietly();
+        };
+        $audit('001', $member, 'Audit Program');
+        $audit('002', $member, 'Audit Program');
+        $audit('003', $colleague, 'LHA'); // sudah punya KKP & DTS, tetapi bukan SPT $member
+
+        $cards = function (User $user) {
+            $response = $this->actingAs($user)->get(route('dashboard'))->assertOk();
+            $pipeline = $response->viewData('pipeline');
+
+            return [$pipeline['total'], array_column($pipeline['stages'], 'count'), $response->viewData('totalPlans'), $response->viewData('ongoingPlans'), $response->viewData('upcomingPlans')->count()];
+        };
+        $this->assertSame([2, [2, 2, 0, 0, 0, 0, 0, 0], 2, 2, 2], $cards($member));
+        $this->assertSame([1, [1, 1, 1, 1, 1, 0, 0, 0], 1, 1, 1], $cards($colleague));
+        $this->assertSame([3, [3, 3, 1, 1, 1, 0, 0, 0], 3, 3, 3], $cards($this->user)); // Penanggungjawab ketiga SPT
+        $this->assertSame([3, [3, 3, 1, 1, 1, 0, 0, 0], 3, 3, 3], $cards($this->superAdmin()));
+        $this->assertSame([0, [0, 0, 0, 0, 0, 0, 0, 0], 0, 0, 0], $cards(User::factory()->create()));
+
+        $this->actingAs($member)->get(route('dashboard'))->assertSee('Anda terlibat di')->assertSee('di SPT Anda');
+        $this->actingAs($this->superAdmin())->get(route('dashboard'))->assertSee('Internal Audit menyelesaikan')->assertDontSee('di SPT Anda');
     }
 }

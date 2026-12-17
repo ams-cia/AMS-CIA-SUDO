@@ -3,6 +3,7 @@
 namespace App\Support\Formats;
 
 use App\Models\DocumentFormat;
+use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 
@@ -218,7 +219,7 @@ abstract class FormatType
 
     protected function date(mixed $value): ?string
     {
-        return $value ? \Carbon\Carbon::parse($value)->locale('id')->translatedFormat('d F Y') : null;
+        return $value ? Carbon::parse($value)->locale('id')->translatedFormat('d F Y') : null;
     }
 
     /** HTML dokumen dengan format $format. */

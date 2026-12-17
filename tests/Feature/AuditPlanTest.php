@@ -6,9 +6,13 @@ use App\Models\AuditEngagement;
 use App\Models\AuditLog;
 use App\Models\AuditPlan;
 use App\Models\Department;
+use App\Models\Lhp;
 use App\Models\Spt;
 use App\Models\User;
+use App\Models\WorkingPaper;
+use App\Support\AuditPlanTimeline;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -839,11 +843,11 @@ class AuditPlanTest extends TestCase
     public function test_charter_view_does_not_query_per_row(): void
     {
         $count = function () {
-            \Illuminate\Support\Facades\DB::flushQueryLog();
-            \Illuminate\Support\Facades\DB::enableQueryLog();
-            \App\Support\AuditPlanTimeline::build(AuditPlan::with(\App\Support\AuditPlanTimeline::relations())->get(), $this->user);
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            AuditPlanTimeline::build(AuditPlan::with(AuditPlanTimeline::relations())->get(), $this->user);
 
-            return count(\Illuminate\Support\Facades\DB::getQueryLog());
+            return count(DB::getQueryLog());
         };
         $this->plan();
         $this->user->isSuperAdmin(); // peran user dimuat sekali, di luar hitungan
@@ -882,9 +886,9 @@ class AuditPlanTest extends TestCase
         // KKP: 1 disetujui + 1 diajukan = 75%; DTS: 1 sudah disetujui Ketua Tim + 1 Draft = 25%
         $first = $this->kkpFinding($engagement, ['title' => 'Judul Rahasia Satu', 'dts_stage' => 'DTS']);
         $second = $this->kkpFinding($engagement, ['title' => 'Judul Rahasia Dua'], 'submitted');
-        $paper = \App\Models\WorkingPaper::where('audit_engagement_id', $engagement->id)->first();
+        $paper = WorkingPaper::where('audit_engagement_id', $engagement->id)->first();
         $paper->forceFill(['status' => 'In Review', 'created_at' => '2026-03-02 08:00:00'])->saveQuietly();
-        $lhp = \App\Models\Lhp::create(['nomor_lhp' => 'LHP-RAHASIA', 'tanggal_lhp' => '2026-04-01', 'spt_id' => $spt->id, 'judul_lhp' => 'Laporan', 'status' => 'PENDING_APPROVAL', 'created_by' => $this->dian->id]);
+        $lhp = Lhp::create(['nomor_lhp' => 'LHP-RAHASIA', 'tanggal_lhp' => '2026-04-01', 'spt_id' => $spt->id, 'judul_lhp' => 'Laporan', 'status' => 'PENDING_APPROVAL', 'created_by' => $this->dian->id]);
 
         $named = $rows($this->user);
         $this->assertSame([75, 25, 33], [$named['kkp']['progress'], $named['dts']['progress'], $named['lhp']['progress']]);

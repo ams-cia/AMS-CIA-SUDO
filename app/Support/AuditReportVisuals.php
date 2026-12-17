@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\AuditEngagement;
 use App\Models\AuditPlan;
 use App\Models\AuditProcedure;
+use App\Models\Exsum;
 use App\Models\Finding;
 use App\Models\Lhp;
 use App\Models\Recommendation;
@@ -14,6 +15,7 @@ use App\Models\Spt;
 use App\Models\WorkingPaper;
 use App\Models\WorkingPaperSection;
 use App\Support\Risk\RiskStatistics;
+use Carbon\Carbon;
 use Illuminate\Support\Collection;
 
 /**
@@ -135,7 +137,7 @@ class AuditReportVisuals extends AuditReportBuilder
         $recommendations = $this->recommendations();
         $counts = $this->followUpCounts($recommendations, fn ($r) => $r->display_status);
         $total = array_sum($counts);
-        $months = collect(range(1, 12))->mapWithKeys(fn ($m) => [$m => \Carbon\Carbon::create($this->year, $m, 1)->locale('id')->translatedFormat('M')]);
+        $months = collect(range(1, 12))->mapWithKeys(fn ($m) => [$m => Carbon::create($this->year, $m, 1)->locale('id')->translatedFormat('M')]);
 
         return [
             [
@@ -181,7 +183,7 @@ class AuditReportVisuals extends AuditReportBuilder
 
         return [
             $this->bars('exsum-rating', 'Temuan per Rating EXSUM', 'High, Moderate, Low (rating Penanggungjawab di EXSUM).',
-                collect(\App\Models\Exsum::RATINGS)->mapWithKeys(fn ($rating) => [$rating => $items->where('rating', $rating)->count()])->all(), ['sev1', 'sev3', 'sev4']),
+                collect(Exsum::RATINGS)->mapWithKeys(fn ($rating) => [$rating => $items->where('rating', $rating)->count()])->all(), ['sev1', 'sev3', 'sev4']),
             $items->isEmpty() ? null : $this->stack('exsum-division', 'Rating Temuan per Group Divisi', 'Parameter audit universe: Group Divisi dengan temuan High terbanyak.',
                 $items, fn ($row) => $row['division'], $series, fn ($row) => $row['rating'], true),
         ];

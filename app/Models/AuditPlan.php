@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\AuditAccess;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -214,6 +215,24 @@ class AuditPlan extends Model
     }
 
     /* ------------------------------------------------------------------ Scope */
+
+    /**
+     * Annual Audit yang melibatkan user: namanya ada di salah satu SPT-nya. Selama SPT belum dibuat, yang dipakai adalah
+     * nama pada Annual Audit-nya (Penanggungjawab, Penyelia, Lead Auditor). Super Admin: semua.
+     */
+    public function scopeInvolving(Builder $query, User $user): Builder
+    {
+        if (AuditAccess::seesAll($user)) {
+            return $query;
+        }
+
+        return $query->where(fn (Builder $query) => $query
+            ->whereHas('spts', fn (Builder $spts) => $spts->whereIn('spts.id', AuditAccess::sptIds($user)))
+            ->orWhere(fn (Builder $query) => $query->whereDoesntHave('spts')->where(fn (Builder $query) => $query
+                ->where('penanggungjawab_id', $user->id)
+                ->orWhere('penyelia_id', $user->id)
+                ->orWhere('auditor_id', $user->id))));
+    }
 
     /**
      * Pencarian daftar Annual Audit: Audit ID, judul, tipe, status, priority, area/lingkup audit,

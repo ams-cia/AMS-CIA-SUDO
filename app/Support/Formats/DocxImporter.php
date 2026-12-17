@@ -39,8 +39,6 @@ class DocxImporter
     /** @var array<string, string> rel id => target (bagian yang sedang dibaca) */
     private array $rels = [];
 
-    private string $part = 'word/document.xml';
-
     private DOMXPath $xpath;
 
     private float $leftMargin = 0;
@@ -139,7 +137,6 @@ class DocxImporter
         if (! $ok || $doc->doctype) {
             throw new RuntimeException('Isi berkas Word rusak.');
         }
-        $this->part = $name;
         $this->xpath = new DOMXPath($doc);
         foreach (['w' => self::W, 'r' => 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'a' => 'http://schemas.openxmlformats.org/drawingml/2006/main',
             'wp' => 'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing', 'v' => 'urn:schemas-microsoft-com:vml', 'mc' => 'http://schemas.openxmlformats.org/markup-compatibility/2006',

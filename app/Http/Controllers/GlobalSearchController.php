@@ -364,22 +364,6 @@ class GlobalSearchController extends Controller
         return $this->group('menu', 'Menu', 'fa-compass', $items);
     }
 
-    /**
-     * @param  array<int, string>  $columns
-     */
-    private function search(Builder $query, array $columns, string $like): Builder
-    {
-        return $query
-            ->where(function (Builder $where) use ($columns, $like) {
-                foreach ($columns as $column) {
-                    // Tidak peka huruf besar/kecil di MySQL maupun PostgreSQL (ILIKE)
-                    $where->orWhereLike($column, $like);
-                }
-            })
-            ->latest()
-            ->limit(self::PER_GROUP);
-    }
-
     private function group(string $key, string $label, string $icon, $items): ?array
     {
         $items = collect($items)->values();

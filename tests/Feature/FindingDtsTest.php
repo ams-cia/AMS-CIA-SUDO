@@ -553,7 +553,7 @@ class FindingDtsTest extends TestCase
             ->assertSee('data-dts-rejected', false)->assertSee('Ditolak oleh Penyelia')->assertDontSee('value="return"', false);
         $item = $this->actingAs($this->anggota)->get(route('findings.index'))->viewData('rows')->sole()['items'][0];
         $this->assertSame(['rejected', 'Ditolak Penyelia'], [$item['review']['key'], $item['review']['label']]);
-        $lhp = new \App\Models\Lhp(['spt_id' => $finding->spt_id]);
+        $lhp = new Lhp(['spt_id' => $finding->spt_id]);
         $this->assertSame([], $lhp->uraianFindings()->pluck('id')->all());
         $this->assertSame([], $lhp->pendingFindings()->pluck('id')->all());
 

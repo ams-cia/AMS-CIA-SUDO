@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\AuditEngagement;
 use App\Models\AuditPlan;
 use App\Models\Department;
+use App\Models\Exsum;
 use App\Models\Finding;
 use App\Models\Spt;
 use App\Models\User;
@@ -204,8 +205,8 @@ class AuditEngagementController extends Controller
             'procedureStats' => $procedureStats,
             'paperStats' => $paperStats,
             // EXSUM hanya PKPT (null = jenis audit ini melewati tahap EXSUM)
-            'exsumApplies' => \App\Models\Exsum::appliesToSpt($spt),
-            'exsum' => $spt && \App\Models\Exsum::ready() ? \App\Models\Exsum::where('spt_id', $spt->id)->first() : null,
+            'exsumApplies' => Exsum::appliesToSpt($spt),
+            'exsum' => $spt && Exsum::ready() ? Exsum::where('spt_id', $spt->id)->first() : null,
         ]);
     }
 }

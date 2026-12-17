@@ -2,9 +2,9 @@
 
 namespace App\Notifications;
 
-use App\Support\Portal;
 use App\Models\User;
 use App\Support\AuditAccess;
+use App\Support\Portal;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Notifications\Messages\MailMessage;

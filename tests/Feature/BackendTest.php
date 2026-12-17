@@ -4,8 +4,10 @@ namespace Tests\Feature;
 
 use App\Models\Department;
 use App\Models\User;
+use App\Support\Backend\BackendExports;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -221,14 +223,14 @@ class BackendTest extends TestCase
         $this->actingAs($superAdmin)->get(route('backend.export', 'tidak-ada'))->assertNotFound();
 
         // Setiap menu dapat diekspor (.xlsx), juga seluruhnya dalam satu file
-        foreach ([...array_keys(\App\Support\Backend\BackendExports::DATASETS), 'all'] as $dataset) {
+        foreach ([...array_keys(BackendExports::DATASETS), 'all'] as $dataset) {
             $response = $this->actingAs($superAdmin)->get(route('backend.export', $dataset))->assertOk();
             $this->assertStringContainsString('.xlsx', (string) $response->headers->get('content-disposition'), $dataset);
         }
 
         // Isi file Manajemen User: kop, header kolom, dan data user
         $file = $this->actingAs($superAdmin)->get(route('backend.export', 'users'))->baseResponse->getFile()->getPathname();
-        $sheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($file)->getActiveSheet();
+        $sheet = IOFactory::load($file)->getActiveSheet();
         $this->assertSame('PT Citilink Indonesia — Manajemen User', $sheet->getCell('A1')->getValue());
         $this->assertSame(['No', 'Nama', 'Email'], [$sheet->getCell('A4')->getValue(), $sheet->getCell('B4')->getValue(), $sheet->getCell('C4')->getValue()]);
         $this->assertContains('budi@citilink.co.id', array_column($sheet->toArray(), 2));
